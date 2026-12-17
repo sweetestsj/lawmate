@@ -22,7 +22,8 @@ docker compose config -q           # Validate Compose YAML & variable defaults
 docker compose run --rm test       # Run npm run typecheck && npm test && npm run build in Node 22 container
 docker compose run --rm e2e        # Run Tier 3 real-Chromium Playwright E2E suite inside container
 docker compose run --rm sync       # Run npm run sync:feeds into mounted ./public/feeds/
-docker compose up -d --build       # Start production Nginx PWA server on http://127.0.0.1:8080 (with healthcheck)
+docker compose up -d --build       # Start production unprivileged Nginx PWA server on http://127.0.0.1:8080
+VITE_BASE_PATH=/lawmate/ LAWMATE_PORT=18080 docker compose up -d --build web  # Verify subpath hosting on /lawmate/
 docker compose --profile dev up    # Start Vite HMR dev server on http://127.0.0.1:5173
 docker compose down                # Stop and remove containers
 ```
