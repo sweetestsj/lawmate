@@ -6,7 +6,13 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App.tsx';
-import { DEFAULT_USER_SETTINGS, SEED_PRECEDENTS, type Precedent } from '../core/index.ts';
+import {
+  DEFAULT_USER_SETTINGS,
+  SCHEMA_VERSION,
+  SEED_PRECEDENTS,
+  type Precedent,
+} from '../core/index.ts';
+import { createFeedLoader } from '../services/feedLoader.ts';
 import { createSpeechController } from '../services/speech.ts';
 import { createLawmateStore } from '../storage/db.ts';
 
@@ -495,6 +501,47 @@ describe('App: Classic Legal Journal UI integration', () => {
     expect(spokenUtterances[0]?.rate).toBe(0.9);
     expect(screen.getByRole('button', { name: '0.9×' })).toHaveAttribute('aria-pressed', 'true');
 
+    await store.close();
+  });
+
+  it('upgrades App seamlessly from 0ms seed baseline to live feedLoader payload and shows 최신 반영 status', async () => {
+    const { store, speechController } = createIsolatedDeps('app-feed-upgrade');
+    const liveRuling: Precedent = {
+      ...SEED_PRECEDENTS[0]!,
+      id: 'prec-live-999999',
+      caseNumber: '2026다999999',
+      decisionDate: '2026-12-17',
+      title: '실시간 동기화된 전원합의체 최신 판례',
+    };
+
+    const feedLoader = createFeedLoader({
+      store,
+      fetchImpl: vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          version: SCHEMA_VERSION,
+          generatedAt: '2026-12-17T07:00:00Z',
+          source: 'law.go.kr',
+          precedents: [liveRuling, ...SEED_PRECEDENTS],
+        }),
+      })) as unknown as typeof fetch,
+    });
+
+    render(
+      <App
+        store={store}
+        settingsStorage={localStorage}
+        speechController={speechController}
+        feedLoader={feedLoader}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('실시간 동기화된 전원합의체 최신 판례')).toBeInTheDocument();
+    });
+    expect(screen.getByText(/최신 반영/)).toBeInTheDocument();
+
+    feedLoader.dispose();
     await store.close();
   });
 });
