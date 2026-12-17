@@ -187,4 +187,35 @@ describe('ranking: searchPrecedents', () => {
     expect(searchPrecedents([ai, lease], '제3조.*+?^${}()|[]\\')).toEqual([]);
     expect(searchPrecedents([ai, lease], '   ').map((p) => p.id)).toEqual(['p-lease', 'p-ai']);
   });
+
+  it('regression: fails closed without throwing on null, undefined, or malformed entries', () => {
+    const malformedArray = [
+      null as unknown as Precedent,
+      undefined as unknown as Precedent,
+      { id: 'partial-only', court: undefined, referencedStatutes: undefined } as unknown as Precedent,
+      lease,
+    ];
+
+    expect(comparePrecedents(null as unknown as Precedent, lease)).toBe(1);
+    expect(comparePrecedents(lease, null as unknown as Precedent)).toBe(-1);
+    expect(comparePrecedents(null as unknown as Precedent, undefined as unknown as Precedent)).toBe(
+      0,
+    );
+
+    expect(sortPrecedents(malformedArray).map((p) => p.id)).toEqual(['p-lease', 'partial-only']);
+    expect(sortPrecedents(null as unknown as Precedent[])).toEqual([]);
+
+    expect(filterByTab(malformedArray, '전원합의체').map((p) => p.id)).toEqual(['p-lease']);
+    expect(filterByTab(null as unknown as Precedent[], '민사')).toEqual([]);
+    expect(filterByTab(malformedArray, null as unknown as CategoryTab)).toEqual([]);
+
+    expect(searchPrecedents(malformedArray, '2023다245678').map((p) => p.id)).toEqual([
+      'p-lease',
+    ]);
+    expect(searchPrecedents(null as unknown as Precedent[], '임차인')).toEqual([]);
+    expect(searchPrecedents(malformedArray, null as unknown as string).map((p) => p.id)).toEqual([
+      'p-lease',
+      'partial-only',
+    ]);
+  });
 });

@@ -6,6 +6,7 @@ import {
   formatShareText,
   splitLegalParagraphs,
 } from '../formatter.ts';
+import { SEED_PRECEDENTS } from '../seed.ts';
 import type { Precedent } from '../schema.ts';
 
 function makePrecedent(overrides: Partial<Precedent> = {}): Precedent {
@@ -107,14 +108,33 @@ describe('formatter: splitLegalParagraphs', () => {
     ]);
   });
 
-  it('keeps [1] grouped with following Korean sub-item and fails closed on empty/non-string', () => {
+  it('keeps [1] and numbered markers (1., 2.) grouped with following Korean sub-item and fails closed on empty/non-string', () => {
     expect(splitLegalParagraphs('[1] 가. 임차인의 권리 [2] 나. 수탁자의 의무')).toEqual([
       '[1] 가. 임차인의 권리',
       '[2] 나. 수탁자의 의무',
     ]);
+    expect(splitLegalParagraphs('1. 가. 원고의 주장\n2. 나. 피고의 주장')).toEqual([
+      '1. 가. 원고의 주장',
+      '2. 나. 피고의 주장',
+    ]);
+    expect(splitLegalParagraphs('서론이다. 1. 가. 원고의 주장이다. 2. 나. 피고의 주장.')).toEqual([
+      '서론이다.',
+      '1. 가. 원고의 주장이다.',
+      '2. 나. 피고의 주장.',
+    ]);
     expect(splitLegalParagraphs('')).toEqual([]);
     expect(splitLegalParagraphs('   \n\n  ')).toEqual([]);
     expect(splitLegalParagraphs(null as unknown as string)).toEqual([]);
+  });
+
+  it('regression: handles huge whitespace runs and repeated newlines linearly without quadratic backtracking', () => {
+    expect(splitLegalParagraphs(`앞문장.${' '.repeat(50_000)}뒷문장.`)).toEqual([
+      '앞문장. 뒷문장.',
+    ]);
+    expect(splitLegalParagraphs(`앞문장.${'\u2003'.repeat(50_000)}뒷문장.`)).toEqual([
+      '앞문장. 뒷문장.',
+    ]);
+    expect(splitLegalParagraphs(`${'\n '.repeat(25_000)}끝문장.`)).toEqual(['끝문장.']);
   });
 });
 
@@ -151,5 +171,55 @@ describe('formatter: formatShareText & buildSpeechScript', () => {
     const noIssues = buildSpeechScript(makePrecedent({ issues: '   ' }));
     expect(noIssues).not.toContain('판시사항입니다.');
     expect(noIssues).toContain('판결요지입니다.');
+  });
+
+  it('regression: avoids ReDoS on unclosed or repeated brackets in buildSpeechScript', () => {
+    const baseline = SEED_PRECEDENTS[0]!;
+    const unclosedSpaces = buildSpeechScript({
+      ...baseline,
+      title: '제목',
+      issues: '',
+      summary: `[${' '.repeat(25_000)}x`,
+    });
+    expect(unclosedSpaces).toBe(
+      '제목. 대법원 2025년 12월 18일 선고 2023다245678 전원합의체 판결입니다. 판결요지입니다. x.',
+    );
+
+    const repeatedOpens = buildSpeechScript({
+      ...baseline,
+      title: '제목',
+      issues: '【'.repeat(25_000),
+      summary: '['.repeat(25_000),
+    });
+    expect(repeatedOpens).toBe(
+      '제목. 대법원 2025년 12월 18일 선고 2023다245678 전원합의체 판결입니다.',
+    );
+  });
+
+  it('regression: fails closed without throwing on null/undefined/missing court in formatter helpers', () => {
+    const missingCourt = {
+      ...SEED_PRECEDENTS[0]!,
+      court: undefined as unknown as string,
+    };
+
+    expect(formatDecisionLine(missingCourt)).toBe(
+      '대법원 2025. 12. 18. 선고 2023다245678 전원합의체 판결',
+    );
+    expect(formatShareText(missingCourt)).toContain('2023다245678');
+    expect(buildSpeechScript(missingCourt)).toContain(
+      '대법원 2025년 12월 18일 선고 2023다245678 전원합의체 판결입니다.',
+    );
+
+    expect(formatDecisionLine(null as unknown as Precedent)).toBe('');
+    expect(formatDecisionLine(undefined as unknown as Precedent)).toBe('');
+    expect(formatDecisionLine({} as Precedent)).toBe('');
+
+    expect(formatShareText(null as unknown as Precedent)).toBe('');
+    expect(formatShareText(undefined as unknown as Precedent)).toBe('');
+    expect(formatShareText({} as Precedent)).toBe('');
+
+    expect(buildSpeechScript(null as unknown as Precedent)).toBe('');
+    expect(buildSpeechScript(undefined as unknown as Precedent)).toBe('');
+    expect(buildSpeechScript({} as Precedent)).toBe('');
   });
 });

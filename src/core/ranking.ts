@@ -5,19 +5,38 @@ import {
   type Precedent,
 } from './schema.ts';
 
-function normalizeSortableDate(decisionDate: string): string {
+function isPrecedentObject(value: unknown): value is Precedent {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeSortableDate(decisionDate: unknown): string {
   return normalizeDecisionDate(decisionDate) ?? '';
 }
 
 /**
  * Deterministic total comparator for precedents:
- * 1. Landmark rulings first (`isEnBanc === true` before `false`)
- * 2. Newest `decisionDate` descending (normalized `YYYY-MM-DD`; invalid/missing dates sort last)
- * 3. Deterministic code-unit tie-break by `id` ascending
+ * 1. Valid objects before malformed/null inputs
+ * 2. Landmark rulings first (`isEnBanc === true` before `false`)
+ * 3. Newest `decisionDate` descending (normalized `YYYY-MM-DD`; invalid/missing dates sort last)
+ * 4. Deterministic code-unit tie-break by `id` ascending
  */
 export function comparePrecedents(a: Precedent, b: Precedent): number {
-  if (a.isEnBanc !== b.isEnBanc) {
-    return a.isEnBanc ? -1 : 1;
+  const validA = isPrecedentObject(a);
+  const validB = isPrecedentObject(b);
+  if (!validA && !validB) {
+    return 0;
+  }
+  if (!validA) {
+    return 1;
+  }
+  if (!validB) {
+    return -1;
+  }
+
+  const enBancA = a.isEnBanc === true;
+  const enBancB = b.isEnBanc === true;
+  if (enBancA !== enBancB) {
+    return enBancA ? -1 : 1;
   }
 
   const dateA = normalizeSortableDate(a.decisionDate);
@@ -28,20 +47,23 @@ export function comparePrecedents(a: Precedent, b: Precedent): number {
     return dateA > dateB ? -1 : 1;
   }
 
-  if (a.id !== b.id) {
-    return a.id < b.id ? -1 : 1;
+  const idA = typeof a.id === 'string' ? a.id : '';
+  const idB = typeof b.id === 'string' ? b.id : '';
+  if (idA !== idB) {
+    return idA < idB ? -1 : 1;
   }
   return 0;
 }
 
 /**
- * Returns a new sorted copy of `list` without mutating the input array.
+ * Returns a new sorted copy of `list` without mutating the input array,
+ * failing closed by omitting null/non-object entries.
  */
 export function sortPrecedents(list: readonly Precedent[]): Precedent[] {
   if (!Array.isArray(list)) {
     return [];
   }
-  return [...list].sort(comparePrecedents);
+  return list.filter(isPrecedentObject).sort(comparePrecedents);
 }
 
 function toBookmarkIdSet(
@@ -71,13 +93,16 @@ export function filterByTab(
   tab: CategoryTab,
   bookmarkedIds?: ReadonlySet<string> | readonly string[],
 ): Precedent[] {
-  if (!Array.isArray(precedents)) {
+  if (!Array.isArray(precedents) || typeof tab !== 'string') {
     return [];
   }
 
   const bookmarkedSet = tab === '내 판례함' ? toBookmarkIdSet(bookmarkedIds) : null;
 
   const filtered = precedents.filter((p) => {
+    if (!isPrecedentObject(p)) {
+      return false;
+    }
     switch (tab) {
       case '전원합의체':
         return p.isEnBanc === true;
@@ -92,7 +117,7 @@ export function filterByTab(
       case '가사':
         return p.category === '가사';
       case '내 판례함':
-        return bookmarkedSet ? bookmarkedSet.has(p.id) : false;
+        return bookmarkedSet !== null && typeof p.id === 'string' && bookmarkedSet.has(p.id);
       default:
         return false;
     }
@@ -117,7 +142,7 @@ function buildBookmarkTextIndex(
         : [];
 
   for (const entry of entries) {
-    if (!entry || typeof entry.precedentId !== 'string') {
+    if (!entry || typeof entry !== 'object' || typeof entry.precedentId !== 'string') {
       continue;
     }
     const existing = index.get(entry.precedentId) ?? [];
@@ -160,14 +185,19 @@ export function searchPrecedents(
   const bookmarkIndex = buildBookmarkTextIndex(bookmarks);
 
   const matched = precedents.filter((p) => {
-    const bookmarkTexts = bookmarkIndex.get(p.id) ?? [];
-    const rawFields = [
+    if (!isPrecedentObject(p)) {
+      return false;
+    }
+    const id = typeof p.id === 'string' ? p.id : '';
+    const bookmarkTexts = id ? (bookmarkIndex.get(id) ?? []) : [];
+    const statutes = Array.isArray(p.referencedStatutes) ? p.referencedStatutes : [];
+    const rawFields: unknown[] = [
       p.caseNumber,
       p.court,
       p.title,
       p.issues,
       p.summary,
-      ...p.referencedStatutes,
+      ...statutes,
       ...bookmarkTexts,
     ];
 

@@ -24,12 +24,12 @@ Executed in Vitest's `node` environment with zero DOM, network, or storage mocks
   - `comparePrecedents` reflexivity, antisymmetry, and transitivity property checks
   - `sortPrecedents` immutability and landmark-first / date-descending ordering
   - `filterByTab` across all 7 tabs (`전원합의체`, `민사`, `형사`, `행정`, `상사·조세`, `가사`, `내 판례함`)
-  - `searchPrecedents` whitespace-insensitive `caseNumber` matching, multi-token queries, bookmark `folder`/`note` matching, and regex-metacharacter safety
+  - `searchPrecedents` whitespace-insensitive `caseNumber` matching, multi-token queries, bookmark `folder`/`note` matching, regex-metacharacter safety, and fail-closed null/malformed array entry resilience
 - **`formatter.test.ts`:**
   - `formatKoreanDate` & `formatDecisionLine` for Supreme Court and Constitutional Court rulings
-  - `splitLegalParagraphs` structural marker splitting, calendar date / decimal / Korean verb preservation, and zero-dropped-text invariant
+  - `splitLegalParagraphs` structural marker splitting (keeping `1. 가.` / `[1] 가.` grouped), calendar date / decimal / Korean verb preservation, zero-dropped-text invariant, and linear-time whitespace regression coverage (`50,000` spaces / `\u2003` / `\n ` lines)
   - `formatShareText` executive summary formatting and unsafe URL omission
-  - `buildSpeechScript` Korean TTS script generation and bracket-noise removal
+  - `buildSpeechScript` Korean TTS script generation, bracket-noise removal, unclosed/repeated bracket ReDoS regression coverage (`25,000` chars), and null/missing-field fail-closed guards
 - **`generation.test.ts`:**
   - Monotonic `next()` / `invalidate()` behavior, invalid token rejection (`0`, `-1`, `NaN`), and simulated slow-network vs. fast-cache-hit race resolution
 - **`seed.test.ts`:**
