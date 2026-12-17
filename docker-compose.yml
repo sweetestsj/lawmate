@@ -1,0 +1,52 @@
+services:
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+    ports:
+      - "${LAWMATE_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  dev:
+    profiles: ["dev"]
+    build:
+      context: .
+      target: dev
+    ports:
+      - "${LAWMATE_DEV_PORT:-5173}:5173"
+    volumes:
+      - .:/app
+      - /app/node_modules
+
+  test:
+    profiles: ["test"]
+    build:
+      context: .
+      target: dev
+    command: ["sh", "-c", "npm run typecheck && npm test && npm run build"]
+
+  e2e:
+    profiles: ["test"]
+    build:
+      context: .
+      target: e2e
+    ipc: host
+    command: ["npm", "run", "test:e2e"]
+
+  sync:
+    profiles: ["sync"]
+    build:
+      context: .
+      target: dev
+    environment:
+      - LAW_GO_KR_OC=${LAW_GO_KR_OC:-}
+    volumes:
+      - ./public/feeds:/app/public/feeds
+    command: ["npm", "run", "sync:feeds"]

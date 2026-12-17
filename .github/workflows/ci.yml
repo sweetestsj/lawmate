@@ -19,6 +19,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Validate Docker Compose configuration
+        run: docker compose config -q
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

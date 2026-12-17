@@ -38,6 +38,21 @@ For first-time Playwright setup on a fresh machine, install the Chromium browser
 npx playwright install chromium
 ```
 
+## Docker & Docker Compose
+
+Run Lawmate, the Vite HMR dev server, all Tier 1–3 test suites, and feed sync in reproducible containers without installing Node or Playwright Chromium on the host:
+
+```bash
+docker compose up --build          # Production static PWA via Nginx on http://localhost:8080 (LAWMATE_PORT)
+docker compose --profile dev up    # Vite HMR dev server on http://localhost:5173 (LAWMATE_DEV_PORT)
+docker compose run --rm test       # Tier 1+2 verification: typecheck, Vitest unit/integration tests, production build
+docker compose run --rm e2e        # Tier 3 verification: Playwright real-Chromium E2E suite in container
+docker compose run --rm sync       # Generate public/feeds/*.json (pass LAW_GO_KR_OC=... for live law.go.kr sync)
+docker compose down                # Stop and clean up running containers
+```
+
+Optional overrides: `LAWMATE_PORT` (default `8080`), `LAWMATE_DEV_PORT` (default `5173`), `VITE_BASE_PATH` (default `/`), and `LAW_GO_KR_OC`.
+
 ## Deployment
 
 ### GitHub Pages (Included Workflow)

@@ -13,6 +13,20 @@ npm run build       # Vite + Tailwind v4 + PWA Service Worker production build
 npm run test:e2e    # Tier 3 real-Chromium Playwright E2E suite against built vite preview
 ```
 
+## Docker Compose Verification
+
+Run all verification tiers, static PWA serving, dev HMR, and feed synchronization inside isolated containers:
+
+```bash
+docker compose config -q           # Validate Compose YAML & variable defaults
+docker compose run --rm test       # Run npm run typecheck && npm test && npm run build in Node 22 container
+docker compose run --rm e2e        # Run Tier 3 real-Chromium Playwright E2E suite inside container
+docker compose run --rm sync       # Run npm run sync:feeds into mounted ./public/feeds/
+docker compose up -d --build       # Start production Nginx PWA server on http://127.0.0.1:8080 (with healthcheck)
+docker compose --profile dev up    # Start Vite HMR dev server on http://127.0.0.1:5173
+docker compose down                # Stop and remove containers
+```
+
 ## Three-Tier Test Pyramid
 
 ### Tier 1 — Fast Pure Unit Tests (`src/core/__tests__/`)
@@ -78,11 +92,12 @@ Real Chromium Playwright tests executed sequentially (`workers: 1`) against the 
 ## CI Workflow (`.github/workflows/ci.yml`)
 
 Every pull request to `main` and push to `main` runs:
-1. `npm ci`
-2. `npm run typecheck`
-3. `npm test`
-4. `npm run build`
-5. `npx playwright install --with-deps chromium`
-6. `npm run test:e2e`
+1. `docker compose config -q`
+2. `npm ci`
+3. `npm run typecheck`
+4. `npm test`
+5. `npm run build`
+6. `npx playwright install --with-deps chromium`
+7. `npm run test:e2e`
 
 Every bug discovered during code review, adversarial QA, or production must receive a dedicated regression test locking down the failure before merge.
