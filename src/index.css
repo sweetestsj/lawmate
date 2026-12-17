@@ -1,44 +1,101 @@
 @import "tailwindcss";
 
-:root {
+:root,
+:root[data-theme='light'] {
   color-scheme: light;
   --lawmate-bg: #faf7f0;
-  --lawmate-ink: #1e1b18;
-  --lawmate-muted: #5c554c;
-  --lawmate-border: #e5dec9;
-  --lawmate-meta-size: 14px;
-  --lawmate-body-size: 17px;
-  --lawmate-line-height: 1.75;
+  --lawmate-panel: #f2ece0;
+  --lawmate-card: #fffdf8;
+  --lawmate-ink: #1f1c18;
+  --lawmate-muted: #5c554b;
+  --lawmate-border: #e2d8c5;
+  --lawmate-accent: #7c2d2d;
+  --lawmate-accent-ink: #faf7f0;
+  --lawmate-accent-soft: rgba(124, 45, 45, 0.1);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
   --lawmate-bg: #181614;
-  --lawmate-ink: #ebe5d9;
-  --lawmate-muted: #aba396;
-  --lawmate-border: #332e29;
+  --lawmate-panel: #221f1b;
+  --lawmate-card: #1f1c18;
+  --lawmate-ink: #ede8df;
+  --lawmate-muted: #a89f91;
+  --lawmate-border: #342f28;
+  --lawmate-accent: #d9826c;
+  --lawmate-accent-ink: #181614;
+  --lawmate-accent-soft: rgba(217, 130, 108, 0.14);
+}
+
+:root,
+:root[data-font-size='base'] {
+  --lawmate-body-size: 14px;
+  --lawmate-title-size: 17px;
+  --lawmate-meta-size: 13px;
+  --lawmate-line-height: 1.8;
 }
 
 :root[data-font-size='large'] {
-  --lawmate-meta-size: 16px;
-  --lawmate-body-size: 19px;
+  --lawmate-body-size: 16px;
+  --lawmate-title-size: 19px;
+  --lawmate-meta-size: 14.5px;
   --lawmate-line-height: 1.8;
 }
 
 :root[data-font-size='xlarge'] {
-  --lawmate-meta-size: 18.5px;
-  --lawmate-body-size: 22px;
+  --lawmate-body-size: 18.5px;
+  --lawmate-title-size: 22px;
+  --lawmate-meta-size: 16px;
   --lawmate-line-height: 1.85;
 }
 
+html,
 body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   background-color: var(--lawmate-bg);
   color: var(--lawmate-ink);
-  font-family:
-    'Noto Serif KR',
-    'Apple SD Gothic Neo',
-    'Malgun Gothic',
-    serif;
+  font-family: 'Noto Serif KR', 'AppleMyungjo', 'Batang', Georgia, serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.lawmate-body-text {
+  font-size: var(--lawmate-body-size);
+  line-height: var(--lawmate-line-height);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.lawmate-title-text {
+  font-size: var(--lawmate-title-size);
+  line-height: 1.48;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.lawmate-meta-text {
+  font-size: var(--lawmate-meta-size);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.lawmate-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.lawmate-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

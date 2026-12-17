@@ -35,8 +35,8 @@ Executed in Vitest's `node` environment with zero DOM, network, or storage mocks
 - **`seed.test.ts`:**
   - Validates all 12 entries in `SEED_PRECEDENTS` and `SEED_FEED_PAYLOAD` against `parsePrecedent` / `parseFeedPayload`, unique IDs/case numbers, `law.go.kr` links, and full coverage across categories and tabs
 
-### Tier 2 — Integration & Wiring Tests (`src/storage/__tests__/`, Phases 1.2 – 2)
-Executed in Vitest with `@vitest-environment jsdom` and `fake-indexeddb`:
+### Tier 2 — Integration & Wiring Tests (`src/storage/__tests__/`, `src/services/__tests__/`, `src/__tests__/App.test.tsx`)
+Executed in Vitest with `@vitest-environment jsdom`, `fake-indexeddb`, and React Testing Library:
 - **`storage/__tests__/db.test.ts`:**
   - Reload round-trip persistence across separate `createLawmateStore` instances for `bookmarks`, `readIds`, `settings`, and `cachedFeed`
   - Fail-closed rejection of invalid bookmarks and malformed `FeedPayload` writes
@@ -51,8 +51,13 @@ Executed in Vitest with `@vitest-environment jsdom` and `fake-indexeddb`:
 - **`storage/__tests__/backup.test.ts`:**
   - `exportLibraryBackup` / `importLibraryBackup` round-trip in `replace` and `merge` modes
   - Fail-closed rejection of malformed JSON, unsupported schema versions, invalid dates/snapshots, and XSS URL sanitization inside imported snapshots
-- **Planned (Phases 1.3 & 2):**
-  - React Testing Library component & keyboard/a11y flow tests
+- **`services/__tests__/share.test.ts`:**
+  - Web Share API invocation, `AbortError` cancellation handling, `navigator.clipboard.writeText` fallback, hidden `<textarea>` `execCommand('copy')` cleanup, and fail-closed null/error resilience
+- **`services/__tests__/speech.test.ts`:**
+  - Graceful degradation when `speechSynthesis` is unsupported, `ko-KR` voice selection, rate switching (`0.9×`/`1.0×`/`1.1×`), and `gen++` stale `onend`/`onerror` callback immunity when stopping or switching precedents
+- **`__tests__/App.test.tsx`:**
+  - Full React Testing Library integration tests (including React `StrictMode`) covering instant `0 ms` `전원합의체` render, 3-step font-size & Light/Dark toggles, category strip switching, 3-layer drawer expansion + unsafe URL omission, `이전`/`다음` & keyboard `ArrowLeft`/`ArrowRight` navigation, 1-tap share toast, Korean TTS playback, async `speechRate` sync & cancellation on switch, historical IndexedDB `readIds` preservation across mount `markRead`, `내 판례함` bookmark/folder/note IndexedDB persistence, vanished custom folder fallback to `전체`, offline search, and JSON backup import/export
+- **Planned (Phase 2):**
   - Real `law.go.kr` XML fixture parsing (`prec` / `detc`) and `feedLoader` race tests
 
 ### Tier 3 — Real-Runtime E2E Verification (Phase 3)

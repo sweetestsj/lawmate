@@ -1,6 +1,6 @@
 # Lawmate Architecture
 
-Lawmate (**오늘의 대법원 판례**) follows a **pure-core, thin-shell** architecture modeled after `AGENTS.md`: all domain logic, schema validation, sorting/filtering, Korean legal text formatting, and concurrency tokens live in pure, deterministic, side-effect-free modules under `src/core/`, while browser storage, PWA caching, UI rendering, and network upgrades stay isolated in thin outer shells.
+Lawmate (**오늘의 대법원 판례**) follows a **pure-core, thin-shell** architecture modeled after `AGENTS.md`: all domain logic, schema validation, sorting/filtering, Korean legal text formatting, and concurrency tokens live in pure, deterministic, side-effect-free modules under `src/core/`, while browser storage, PWA caching, UI rendering, share/TTS enhancements, and network upgrades stay isolated in thin outer shells.
 
 ## Directory Layout
 
@@ -16,21 +16,36 @@ lawmate/
 │   │   ├── generation.ts      # Monotonic gen++ concurrency guard
 │   │   ├── seed.ts            # Curated 12-ruling offline Korean precedent baseline
 │   │   ├── index.ts           # Barrel exports
-│   │   └── __tests__/         # Fast deterministic Tier-1 pure unit tests (Node env)
+│   │   └── __tests__/         # Tier-1 pure unit tests (Node env)
 │   ├── storage/               # Local persistence, anti-flash settings, cross-tab sync & JSON backup
 │   │   ├── db.ts              # IndexedDB (lawmate-db v1) + graceful in-memory fallback
 │   │   ├── settings.ts        # Sync localStorage mirror, legacy migration, gen++-guarded hydration, BroadcastChannel/storage sync
 │   │   ├── backup.ts          # LibraryBackup v1 JSON export & fail-closed merge/replace import
 │   │   ├── index.ts           # Barrel exports
-│   │   └── __tests__/         # Tier-2 integration tests (fake-indexeddb + jsdom)
-│   ├── App.tsx                # Thin React shell (scaffolded in Phase 1.1; expanded in Phase 1.3)
+│   │   └── __tests__/         # Tier-2 storage/IDB/DOM integration tests
+│   ├── services/              # Browser enhancement services (share & Korean TTS)
+│   │   ├── share.ts           # 1-tap share (Web Share API -> navigator.clipboard -> hidden textarea copy)
+│   │   ├── speech.ts          # gen++-guarded Korean Web Speech API (ko-KR) controller
+│   │   ├── index.ts           # Barrel exports
+│   │   └── __tests__/         # Tier-2 service tests
+│   ├── components/            # Classic Legal Journal React components
+│   │   ├── Header.tsx         # Masthead, date/count, 음성(+속도), 보관, 글자 크기, 테마 controls
+│   │   ├── CategoryStrip.tsx  # Scrollable 7-tab category bar with aria-selected counts
+│   │   ├── PrecedentCard.tsx  # 3-layer precedent card + collapsible 참조조문/전문 drawer
+│   │   ├── BottomActionBar.tsx# Sticky 1-tap share + large 이전/다음 bar
+│   │   ├── LibraryView.tsx    # 내 판례함 offline search, folder chips, inline notes & JSON backup
+│   │   ├── Toast.tsx          # Non-blocking pointer-events-none aria-live status toast
+│   │   └── index.ts           # Barrel exports
+│   ├── __tests__/
+│   │   └── App.test.tsx       # Tier-2 React Testing Library full UI integration tests
+│   ├── App.tsx                # StrictMode-safe PWA shell integrating core, storage, services & UI
 │   ├── main.tsx               # React root mount
-│   └── index.css              # Tailwind CSS v4 + light/dark/font-size CSS custom properties
+│   └── index.css              # Tailwind CSS v4 + Classic Legal Journal light/dark & font tokens
 ├── docs/
 │   ├── architecture.md        # System design & module contracts
 │   └── TESTING.md             # 3-tier verification plan & CI gates
-├── index.html                 # Korean PWA entry with inline anti-flash head bootstrap
-├── vite.config.ts             # Vite + React + Tailwind v4 + vite-plugin-pwa
+├── index.html                 # Korean PWA entry, Noto Serif KR font links & inline anti-flash head bootstrap
+├── vite.config.ts             # Vite + React + Tailwind v4 + vite-plugin-pwa runtimeCaching
 ├── vitest.config.ts           # Vitest runner configuration
 └── tsconfig.json              # Strict TypeScript configuration
 ```
@@ -44,10 +59,10 @@ Every module in `src/core/` adheres to strict invariants:
 
 ### 1. `src/core/schema.ts`
 - **Data types:** `Precedent`, `PrecedentCategory`, `CategoryTab`, `FontSize`, `ThemeMode`, `SpeechRate`, `BookmarkEntry`, `UserSettings`, `LibraryBackup`, `FeedPayload`.
-- **Typography scale (`FONT_SIZE_SPECS`):**
-  - `base` (`기본`): 14px meta / 17px body (`lineHeight: 1.75`)
-  - `large` (`크게`): 16px meta / 19px body (`lineHeight: 1.80`)
-  - `xlarge` (`아주 크게`): 18.5px meta / 22px body (`lineHeight: 1.85`)
+- **Typography scale (`FONT_SIZE_SPECS` & CSS variables):**
+  - `base` (`기본`): `14px` body / `17px` title
+  - `large` (`크게`): `16px` body / `19px` title
+  - `xlarge` (`아주 크게`): `18.5px` body / `22px` title
 - **URL safety (`sanitizeSourceUrl`, `isLawGoKrUrl`):** Allows only `https:` and `http:` URLs without embedded credentials or ASCII control characters; rejects `javascript:`, `data:`, `vbscript:`, `file:`, and relative URLs (`""`). `isLawGoKrUrl` validates strict domain boundaries (`law.go.kr` or `*.law.go.kr`).
 - **Legacy migration (`parseUserSettings`, `parsePartialUserSettings`, `parseLibraryBackup`):** Migrates legacy font keys (`normal`, `sm`, `md`, `lg`, `xl`, `14px`, `16px`, `18.5px`, numeric px), numeric/string speech rates (`"1.1×"`, `"0.9"`), theme aliases, and legacy category tab names (`"상사"` → `"상사·조세"`, `"보관함"` → `"내 판례함"`).
 
@@ -66,34 +81,29 @@ Every module in `src/core/` adheres to strict invariants:
 - **`formatShareText`:** Formats an executive-ready KakaoTalk/email summary (category badge, title, decision line, core holding, sanitized `law.go.kr` link).
 - **`buildSpeechScript`:** Produces calm `ko-KR` Web Speech narration (title, spoken Korean date, case number, `판시사항`, `판결요지`) with bracket noise stripped.
 
-### 4. `src/core/generation.ts`
-- **`createGenerationGuard`:** Provides `{ next, isCurrent, invalidate, current }` with monotonic integer tokens (`>= 1`). Guards async storage hydration, cache-hit fast paths, and feed refreshes so stale or superseded promises can never overwrite newer UI state.
-
-### 5. `src/core/seed.ts`
-- **`SEED_PRECEDENTS` & `SEED_FEED_PAYLOAD`:** 12 curated Korean precedents covering all 6 `PrecedentCategory` values and both en banc and regular rulings, enabling instant `0 ms` startup before network feed upgrades resolve.
+### 4. `src/core/generation.ts` & `src/core/seed.ts`
+- **`createGenerationGuard`:** Monotonic `gen++` concurrency tokens (`>= 1`) preventing stale promises or cache-hit races from overwriting newer state.
+- **`SEED_PRECEDENTS` & `SEED_FEED_PAYLOAD`:** 12 curated Korean precedents enabling instant `0 ms` startup before network feed upgrades resolve.
 
 ## Storage, Anti-Flash & Live Sync Shell (`src/storage/`)
+- **`db.ts`:** IndexedDB `lawmate-db` (v1: `bookmarks`, `readState`, `meta`) with fail-closed validation, atomic single-transaction `replaceAllData`, read-through memory mirroring, and automatic in-memory fallback when `indexedDB` is unavailable/blocked/throws.
+- **`settings.ts` & `index.html`:** Inline synchronous `<head>` bootstrap setting `data-theme` & `data-font-size` before first paint (with per-key `safeJson` legacy fallback), idempotent `applySettingsToDocument`, `gen++`-guarded `hydrate()` / `update()`, and cross-tab sync via `BroadcastChannel` (`crypto.randomUUID()` per-instance ID) + `storage` events.
+- **`backup.ts`:** `exportLibraryBackup` and fail-closed `importLibraryBackup` (`'merge'` / `'replace'`).
 
-### 1. `src/storage/db.ts`
-- **`createLawmateStore` / `lawmateStore`:** Manages IndexedDB `lawmate-db` (version 1) with three object stores:
-  - `bookmarks` (`keyPath: 'precedentId'`) — validated `BookmarkEntry` records (`folder`, `note`, `savedAt`, optional `snapshot`)
-  - `readState` (`keyPath: 'precedentId'`) — `{ precedentId, readAt }` read-tracking entries
-  - `meta` (`keyPath: 'key'`) — persisted `settings` (`UserSettings`) and `cachedFeed` (`FeedPayload`)
-- **Graceful fallback:** Detects unavailable/blocked IndexedDB (`SecurityError`, private mode, missing API, async open error) and transparently switches to an isolated in-memory store without ever throwing unhandled errors.
-- **Atomic restore (`replaceAllData`):** Replaces `bookmarks`, `readState`, and optional `settings` in a single `readwrite` transaction while preserving `cachedFeed`.
+## UI & Enhancement Shell (`src/services/`, `src/components/`, `src/App.tsx`)
 
-### 2. `src/storage/settings.ts` & `index.html`
-- **Anti-flash startup:** An inline synchronous `<script>` in `index.html` `<head>` executes before CSS/React mount, reads `lawmate:settings:v1` (with legacy fallback `lawmate_settings`, `lawmate_theme`, `lawmate_font_size`), and sets `document.documentElement.dataset.theme` and `dataset.fontSize` immediately. Matching CSS custom properties in `src/index.css` apply warm ivory (`#FAF7F0`) or dark charcoal (`#181614`) and font sizing on first paint.
-- **Idempotent DOM updates (`applySettingsToDocument`):** Checks `dataset.theme` and `dataset.fontSize` before writing, emitting zero redundant DOM mutations or observer loops.
-- **Race-safe hydration & cross-tab live sync (`createSettingsController`):**
-  - Delivers an immediate `0 ms` synchronous baseline from `localStorage`.
-  - Guards async `hydrate()` and serialized `update()` writes via `createGenerationGuard()` (`gen++`) so slow initial IndexedDB reads or out-of-order writes can never overwrite newer toggles.
-  - Synchronizes live changes across tabs via `BroadcastChannel` (`lawmate:settings-sync:v1`) and `window` `storage` event fallback with zero extra IndexedDB writes or echo loops.
+### 1. Classic Legal Journal Aesthetic (`index.html`, `src/index.css`)
+- **Typography:** Google Fonts `Noto Serif KR` (`400`, `500`, `600`, `700`, `display=swap`) with fallback `"AppleMyungjo", "Batang", Georgia, serif` and `1.8` legal body line-height.
+- **Palette:** Warm ivory light mode (`#FAF7F0` background, `#F2ECE0` panels, `#1F1C18` ink, `#7C2D2D` judicial burgundy) and low-glare charcoal dark mode (`#181614` background, `#221F1B` panels, `#EDE8DF` ink, `#D9826C` terracotta accent).
+- **Layout & Accessibility:** Viewport-clamped (`max-w-3xl mx-auto`, `overflow-x: hidden`), `44px+` touch targets, `prefers-reduced-motion` support, and `ArrowLeft`/`ArrowRight` keyboard navigation (ignored inside form inputs).
 
-### 3. `src/storage/backup.ts`
-- **`exportLibraryBackup`:** Emits a deterministic `LibraryBackup` v1 JSON payload (`bookmarks`, `readIds`, optional partial/full `settings`).
-- **`importLibraryBackup`:** Validates raw JSON fail-closed via `parseLibraryBackup` before applying in `'merge'` (newest `savedAt` bookmark merge + union `readIds` + merged settings) or `'replace'` (single-transaction restore) mode.
+### 2. Services (`src/services/`)
+- **`share.ts` (`sharePrecedent`):** Tries `navigator.share`, preserves user `AbortError` cancellations (`method: 'cancelled'`), and falls back cleanly to `navigator.clipboard.writeText` → hidden `<textarea>` `document.execCommand('copy')` without throwing.
+- **`speech.ts` (`createSpeechController`):** Korean `ko-KR` Web Speech API wrapper guarded by `createGenerationGuard()` so stopping or switching precedents immediately discards stale `onend`/`onerror` callbacks; supports `0.9×` / `1.0×` / `1.1×` rate changes and graceful degradation when `speechSynthesis` is unsupported.
 
-## Planned Outer Shell Layers (Phases 1.3 – 3)
-- **Phase 1.3 (`src/components/`):** Classic Legal Journal UI (`Noto Serif KR`, `#FAF7F0` ivory light / `#181614` charcoal dark, 3-layer precedent card, 1-tap share, `ko-KR` TTS controls).
+### 3. PWA Caching (`vite.config.ts`)
+- Precaches built assets via `vite-plugin-pwa` (`registerType: 'autoUpdate'`) and caches `/feeds/*.json` (`StaleWhileRevalidate`) and Google Fonts (`StaleWhileRevalidate` stylesheets + `CacheFirst` webfonts) for offline reading.
+
+## Planned Outer Shell Layers (Phases 2 – 3)
 - **Phase 2 (`src/core/lawXmlParser.ts`, `scripts/sync-precedents.ts`, `src/services/feedLoader.ts`):** Scheduled `law.go.kr` XML-to-JSON sync and `gen++`-guarded feed upgrade.
+- **Phase 3:** Real Chromium Playwright E2E verification and GitHub Pages static deployment.
