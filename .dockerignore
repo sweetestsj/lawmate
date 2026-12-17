@@ -1,0 +1,12 @@
+**/node_modules
+dist
+dist-ssr
+coverage
+**/.git
+playwright-report
+test-results
+**/.env
+**/.env.*
+**/.env*
+**/*.log
+**/.DS_Store
