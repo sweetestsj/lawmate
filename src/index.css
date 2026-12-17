@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --lawmate-bg: #faf7f0;
+  --lawmate-ink: #1e1b18;
+  --lawmate-muted: #5c554c;
+  --lawmate-border: #e5dec9;
+}
+
+body {
+  margin: 0;
+  background-color: var(--lawmate-bg);
+  color: var(--lawmate-ink);
+  font-family:
+    'Noto Serif KR',
+    'Apple SD Gothic Neo',
+    'Malgun Gothic',
+    serif;
+  -webkit-font-smoothing: antialiased;
+}
