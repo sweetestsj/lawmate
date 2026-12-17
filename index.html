@@ -8,6 +8,73 @@
       name="description"
       content="오늘의 대법원 전원합의체·헌법재판소 주요 판례를 차분하게 읽고 한 번에 공유하는 법률 저널 PWA"
     />
+    <script>
+      (function () {
+        var theme = 'light';
+        var fontSize = 'base';
+        function safeJson(raw) {
+          if (!raw) return null;
+          try {
+            return JSON.parse(raw);
+          } catch (e) {
+            return null;
+          }
+        }
+        try {
+          var parsed = safeJson(localStorage.getItem('lawmate:settings:v1'));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            var legacyObj = safeJson(localStorage.getItem('lawmate_settings'));
+            parsed =
+              legacyObj && typeof legacyObj === 'object' && !Array.isArray(legacyObj)
+                ? legacyObj
+                : {};
+            var lt = localStorage.getItem('lawmate_theme');
+            var lf = localStorage.getItem('lawmate_font_size');
+            if (lt !== null) parsed.theme = lt;
+            if (lf !== null) parsed.fontSize = lf;
+          }
+          if (parsed && typeof parsed.theme === 'string') {
+            var t = parsed.theme.trim().toLowerCase();
+            if (t === 'dark' || t === 'charcoal' || t === 'night') theme = 'dark';
+          }
+          var f = parsed && parsed.fontSize;
+          if (typeof f === 'number') f = String(f);
+          if (typeof f === 'string') {
+            var fn = f.trim().toLowerCase();
+            if (
+              fn === 'large' ||
+              fn === 'lg' ||
+              fn === 'big' ||
+              fn === '16' ||
+              fn === '16px' ||
+              fn === '19' ||
+              fn === '19px' ||
+              fn === '크게'
+            ) {
+              fontSize = 'large';
+            } else if (
+              fn === 'xlarge' ||
+              fn === 'x-large' ||
+              fn === 'xl' ||
+              fn === '2xl' ||
+              fn === 'huge' ||
+              fn === 'extra-large' ||
+              fn === '18.5' ||
+              fn === '18.5px' ||
+              fn === '22' ||
+              fn === '22px' ||
+              fn === '아주 크게' ||
+              fn === '아주크게'
+            ) {
+              fontSize = 'xlarge';
+            }
+          }
+        } catch (e) {}
+        var root = document.documentElement;
+        root.dataset.theme = theme;
+        root.dataset.fontSize = fontSize;
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <title>Lawmate — 오늘의 대법원 판례</title>
   </head>

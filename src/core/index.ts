@@ -12,6 +12,7 @@ export {
   parseBookmarkEntry,
   parseFeedPayload,
   parseLibraryBackup,
+  parsePartialUserSettings,
   parsePrecedent,
   parseUserSettings,
   sanitizeSourceUrl,

@@ -35,10 +35,25 @@ Executed in Vitest's `node` environment with zero DOM, network, or storage mocks
 - **`seed.test.ts`:**
   - Validates all 12 entries in `SEED_PRECEDENTS` and `SEED_FEED_PAYLOAD` against `parsePrecedent` / `parseFeedPayload`, unique IDs/case numbers, `law.go.kr` links, and full coverage across categories and tabs
 
-### Tier 2 — Integration & Wiring Tests (Phases 1.2, 1.3, 2)
-- Storage & backup persistence (`fake-indexeddb` + `jsdom`), anti-flash settings hydration, cross-tab sync, and race-safe `feedLoader` tests
-- React Testing Library component & keyboard/a11y flow tests
-- Real `law.go.kr` XML fixture parsing (`prec` / `detc`) without mocking away `src/core/`
+### Tier 2 — Integration & Wiring Tests (`src/storage/__tests__/`, Phases 1.2 – 2)
+Executed in Vitest with `@vitest-environment jsdom` and `fake-indexeddb`:
+- **`storage/__tests__/db.test.ts`:**
+  - Reload round-trip persistence across separate `createLawmateStore` instances for `bookmarks`, `readIds`, `settings`, and `cachedFeed`
+  - Fail-closed rejection of invalid bookmarks and malformed `FeedPayload` writes
+  - Atomic `replaceAllData` preserving `cachedFeed`
+  - Graceful in-memory fallback when `indexedDB` is unavailable, throws `SecurityError`, or fails asynchronously, plus mid-session fallback retention of previously read records
+- **`storage/__tests__/settings.test.ts`:**
+  - Direct execution of `index.html` inline `<head>` script in `jsdom` verifying zero-flash `data-theme` / `data-font-size` initialization for v1 and legacy storage keys (including fallback past corrupt primary/legacy JSON)
+  - Legacy `localStorage` migration (`lawmate_settings`, `lawmate_theme`, `lawmate_font_size`) and `SecurityError`-safe fallback
+  - `MutationObserver` proof of idempotent `applySettingsToDocument` (zero redundant DOM mutations)
+  - Deferred-promise concurrency tests proving slow IndexedDB `hydrate()`, serialized `hydrate()` mirror backfill, and out-of-order `update()` writes never overwrite newer state
+  - Cross-tab live sync across separate module realms via `BroadcastChannel` and `window` `storage` event fallback with zero extra IndexedDB writes and corrupt payload rejection
+- **`storage/__tests__/backup.test.ts`:**
+  - `exportLibraryBackup` / `importLibraryBackup` round-trip in `replace` and `merge` modes
+  - Fail-closed rejection of malformed JSON, unsupported schema versions, invalid dates/snapshots, and XSS URL sanitization inside imported snapshots
+- **Planned (Phases 1.3 & 2):**
+  - React Testing Library component & keyboard/a11y flow tests
+  - Real `law.go.kr` XML fixture parsing (`prec` / `detc`) and `feedLoader` race tests
 
 ### Tier 3 — Real-Runtime E2E Verification (Phase 3)
 - Real Chromium Playwright tests executed against the built production app (`vite preview`) covering mobile (`390×844`) & desktop (`1280×800`) layout bounds, all 3 font sizes, Light/Dark anti-flash persistence, 1-tap share, TTS controls, `내 판례함` IndexedDB persistence, and offline Service Worker operation.

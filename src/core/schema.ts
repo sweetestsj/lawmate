@@ -582,7 +582,7 @@ function migrateSelectedTab(value: unknown): CategoryTab | null {
   return null;
 }
 
-function parsePartialUserSettings(input: unknown): Partial<UserSettings> | null {
+export function parsePartialUserSettings(input: unknown): Partial<UserSettings> | null {
   if (!isPlainObject(input)) {
     return null;
   }
