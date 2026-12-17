@@ -6,10 +6,11 @@ Lawmate enforces a **three-tier verification strategy** (`AGENTS.md` §2) with d
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsc --noEmit)
-npm test            # Run Vitest unit & integration suites once
+npm test            # Run Tier 1 + Tier 2 Vitest unit & integration suites once
 npm run test:watch  # Watch mode for local development
 npm run sync:feeds  # Generate static feeds in public/feeds/ (falls back to seed when LAW_GO_KR_OC is unset)
 npm run build       # Vite + Tailwind v4 + PWA Service Worker production build
+npm run test:e2e    # Tier 3 real-Chromium Playwright E2E suite against built vite preview
 ```
 
 ## Three-Tier Test Pyramid
@@ -57,7 +58,7 @@ Executed in Vitest with `@vitest-environment jsdom`, `fake-indexeddb`, and React
   - `exportLibraryBackup` / `importLibraryBackup` round-trip in `replace` and `merge` modes
   - Fail-closed rejection of malformed JSON, unsupported schema versions, invalid dates/snapshots, and XSS URL sanitization inside imported snapshots
 - **`services/__tests__/feedLoader.test.ts`:**
-  - `0 ms` seed baseline, cache-to-live upgrade, slow network fetch superseded by newer `load()` (`gen++` + `AbortController`), slow IndexedDB cache-hit superseded by faster live fetch, anti-downgrade protection (`law.go.kr` never replaced by `seed` or older feed), `dispose()` cancellation, and HTTP 500 / corrupt JSON / offline fallbacks
+  - `0 ms` seed baseline, cache-to-live upgrade, slow network fetch superseded by newer `load()` (`gen++` + `AbortController`), slow IndexedDB cache-hit superseded by faster live fetch, anti-downgrade protection (`law.go.kr` never replaced by `seed` or older feed), `dispose()` cancellation, `navigator.onLine === false` offline detection, and HTTP 500 / corrupt JSON / offline fallbacks
 - **`services/__tests__/share.test.ts`:**
   - Web Share API invocation, `AbortError` cancellation handling, `navigator.clipboard.writeText` fallback, hidden `<textarea>` `execCommand('copy')` cleanup, and fail-closed null/error resilience
 - **`services/__tests__/speech.test.ts`:**
@@ -65,8 +66,14 @@ Executed in Vitest with `@vitest-environment jsdom`, `fake-indexeddb`, and React
 - **`__tests__/App.test.tsx`:**
   - Full React Testing Library integration tests (including React `StrictMode`) covering instant `0 ms` `전원합의체` render, live `feedLoader` upgrade (`최신 반영`), 3-step font-size & Light/Dark toggles, category strip switching, 3-layer drawer expansion + unsafe URL omission, `이전`/`다음` & keyboard `ArrowLeft`/`ArrowRight` navigation, 1-tap share toast, Korean TTS playback, async `speechRate` sync & cancellation on switch, historical IndexedDB `readIds` preservation across mount `markRead`, `내 판례함` bookmark/folder/note IndexedDB persistence, vanished custom folder fallback to `전체`, offline search, and JSON backup import/export
 
-### Tier 3 — Real-Runtime E2E Verification (Phase 3)
-- Real Chromium Playwright tests executed against the built production app (`vite preview`) covering mobile (`390×844`) & desktop (`1280×800`) layout bounds, all 3 font sizes, Light/Dark anti-flash persistence, 1-tap share, TTS controls, `내 판례함` IndexedDB persistence, and offline Service Worker operation.
+### Tier 3 — Real-Runtime E2E Verification (`e2e/lawmate.spec.ts`)
+Real Chromium Playwright tests executed sequentially (`workers: 1`) against the built production bundle served by `vite preview` (`http://127.0.0.1:4173`), asserting zero `pageerror` throughout:
+1. **Mobile (`390×844`) typography, Light/Dark & viewport clamping:** Cycles all 3 font sizes (`14px`/`17px`, `16px`/`19px`, `18.5px`/`22px`) and Light (`#FAF7F0` / `rgb(250, 247, 240)`) → Dark (`#181614` / `rgb(24, 22, 20)`), asserts `scrollWidth <= innerWidth` at every step, and verifies anti-flash persistence across reload.
+2. **Desktop (`1280×800`) layout, categories, 3-layer drawer & navigation:** Expands `참조조문 및 판결 전문 보기` + `판결 전문 보기`, verifies `law.go.kr` `target="_blank"`/`rel="noopener noreferrer"`, navigates `이전`/`다음`, and switches across practice-area tabs with zero overflow.
+3. **1-Tap Share (`요지 복사 · 카톡 공유`):** Grants clipboard permissions, verifies confirmation toast, and inspects `navigator.clipboard.readText()` for 사건번호, 선고일자, 판결요지, and `law.go.kr` link.
+4. **Korean TTS Controls:** Verifies unmodified headless Chromium degradation (zero `pageerror`, graceful error toast when OS lacks voices) and full interactive `0.9×` / `1.1×` speed toggling and stop flow.
+5. **`내 판례함` IndexedDB & JSON Backup:** Persists bookmarks, custom folders, and personal notes across real Chromium reloads, performs offline keyword and whitespace-tolerant `사건번호` search, verifies real file download of `lawmate-backup-YYYY-MM-DD.json`, and tests JSON backup import restoration.
+6. **Offline Service Worker:** Waits for `navigator.serviceWorker.ready` + active controller, toggles `context.setOffline(true)`, reloads, and verifies offline app shell rendering (`오늘의 대법원 판례`, `2023다245678`, `오프라인 보관`).
 
 ## CI Workflow (`.github/workflows/ci.yml`)
 
@@ -75,5 +82,7 @@ Every pull request to `main` and push to `main` runs:
 2. `npm run typecheck`
 3. `npm test`
 4. `npm run build`
+5. `npx playwright install --with-deps chromium`
+6. `npm run test:e2e`
 
 Every bug discovered during code review, adversarial QA, or production must receive a dedicated regression test locking down the failure before merge.

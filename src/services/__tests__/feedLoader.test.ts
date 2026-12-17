@@ -229,5 +229,26 @@ describe('services/feedLoader: baseline, caching, concurrency races & fallbacks'
     expect(offlineSnap.status).toBe('offline');
     expect(offlineSnap.feed).toEqual(SEED_FEED_PAYLOAD);
     loader2.dispose();
+
+    // When navigator.onLine is false, Service Worker precache hits still surface offline status
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    try {
+      const precacheHitFetch = vi.fn(async () => ({
+        ok: true,
+        json: async () => SEED_FEED_PAYLOAD,
+      })) as unknown as typeof fetch;
+      const loader3 = createFeedLoader({ store, fetchImpl: precacheHitFetch });
+      const swOfflineSnap = await loader3.load();
+      expect(swOfflineSnap.status).toBe('offline');
+      expect(precacheHitFetch).not.toHaveBeenCalled();
+      loader3.dispose();
+    } finally {
+      if (origOnLine) {
+        Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
+      } else {
+        delete (navigator as { onLine?: boolean }).onLine;
+      }
+    }
   });
 });

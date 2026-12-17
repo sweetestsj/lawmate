@@ -3,7 +3,11 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const rawBase = process.env.VITE_BASE_PATH ?? '/';
+const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     tailwindcss(),
@@ -18,7 +22,8 @@ export default defineConfig({
         background_color: '#FAF7F0',
         display: 'standalone',
         lang: 'ko',
-        start_url: './',
+        start_url: base,
+        scope: base,
         icons: [
           {
             src: 'icon.svg',
@@ -32,7 +37,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json,woff2}'],
         runtimeCaching: [
           {
-            urlPattern: /\/feeds\/[^/]+\.json$/i,
+            urlPattern: /feeds\/[^/]+\.json$/i,
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'lawmate-feeds-v1',
