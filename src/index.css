@@ -6,6 +6,29 @@
   --lawmate-ink: #1e1b18;
   --lawmate-muted: #5c554c;
   --lawmate-border: #e5dec9;
+  --lawmate-meta-size: 14px;
+  --lawmate-body-size: 17px;
+  --lawmate-line-height: 1.75;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --lawmate-bg: #181614;
+  --lawmate-ink: #ebe5d9;
+  --lawmate-muted: #aba396;
+  --lawmate-border: #332e29;
+}
+
+:root[data-font-size='large'] {
+  --lawmate-meta-size: 16px;
+  --lawmate-body-size: 19px;
+  --lawmate-line-height: 1.8;
+}
+
+:root[data-font-size='xlarge'] {
+  --lawmate-meta-size: 18.5px;
+  --lawmate-body-size: 22px;
+  --lawmate-line-height: 1.85;
 }
 
 body {
