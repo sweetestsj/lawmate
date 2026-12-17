@@ -12,12 +12,18 @@
       (function () {
         var theme = 'light';
         var fontSize = 'base';
+        function safeJson(raw) {
+          if (!raw) return null;
+          try {
+            return JSON.parse(raw);
+          } catch (e) {
+            return null;
+          }
+        }
         try {
-          var raw = localStorage.getItem('lawmate:settings:v1');
-          var parsed = raw ? JSON.parse(raw) : null;
+          var parsed = safeJson(localStorage.getItem('lawmate:settings:v1'));
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            var legacyRaw = localStorage.getItem('lawmate_settings');
-            var legacyObj = legacyRaw ? JSON.parse(legacyRaw) : null;
+            var legacyObj = safeJson(localStorage.getItem('lawmate_settings'));
             parsed =
               legacyObj && typeof legacyObj === 'object' && !Array.isArray(legacyObj)
                 ? legacyObj

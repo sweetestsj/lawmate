@@ -39,6 +39,18 @@ export interface SettingsController {
 
 let controllerCounter = 0;
 
+function createControllerId(): string {
+  controllerCounter += 1;
+  try {
+    if (typeof globalThis !== 'undefined' && typeof globalThis.crypto?.randomUUID === 'function') {
+      return `lawmate-ctrl-${globalThis.crypto.randomUUID()}`;
+    }
+  } catch {
+    // Fall through to timestamp + random + counter fallback
+  }
+  return `lawmate-ctrl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${controllerCounter}`;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
@@ -244,8 +256,7 @@ export function createSettingsController(
       ? resolveDefaultBroadcastChannel()
       : options.BroadcastChannelImpl;
 
-  controllerCounter += 1;
-  const controllerId = `lawmate-ctrl-${controllerCounter}`;
+  const controllerId = createControllerId();
   const guard = createGenerationGuard();
   const listeners = new Set<(settings: UserSettings) => void>();
   if (typeof options.onChange === 'function') {
@@ -417,13 +428,16 @@ export function createSettingsController(
           emit(current);
         }
       } else if (mirrored !== null) {
-        try {
-          if (!disposed && guard.isCurrent(gen)) {
-            await store.saveSettings(current);
-          }
-        } catch {
-          // Ignore storage errors
-        }
+        const snapshotToBackfill = { ...current };
+        writeQueue = writeQueue
+          .then(async () => {
+            if (disposed || !guard.isCurrent(gen)) {
+              return;
+            }
+            await store.saveSettings(snapshotToBackfill);
+          })
+          .catch(() => {});
+        await writeQueue;
       }
 
       return { ...current };

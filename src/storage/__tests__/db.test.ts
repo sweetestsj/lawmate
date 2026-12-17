@@ -171,4 +171,61 @@ describe('storage/db: graceful in-memory fallback', () => {
     expect(await store.getBookmarks()).toHaveLength(1);
     await store.close();
   });
+
+  it('regression: mid-session IndexedDB failure retains previously read bookmarks, readIds, settings, and cachedFeed', async () => {
+    const idb = new IDBFactory();
+    const dbName = 'lawmate-mid-session-fail';
+    const seedStore = createLawmateStore({ dbName, indexedDB: idb });
+    const entry = makeBookmark(0);
+    const customSettings = { ...DEFAULT_USER_SETTINGS, theme: 'dark' as const };
+
+    await seedStore.putBookmark(entry);
+    await seedStore.markRead(entry.precedentId, '2025-12-18T10:00:00Z');
+    await seedStore.saveSettings(customSettings);
+    await seedStore.saveCachedFeed(SEED_FEED_PAYLOAD);
+    await seedStore.close();
+
+    let failTransactions = false;
+    const flakyFactory = {
+      open(name: string, version?: number) {
+        const req = idb.open(name, version);
+        const origOnSuccess = req.onsuccess;
+        req.onsuccess = null;
+        req.addEventListener('success', () => {
+          const db = req.result;
+          const origTx = db.transaction.bind(db);
+          db.transaction = ((storeNames: string | string[], mode?: IDBTransactionMode) => {
+            if (failTransactions) {
+              throw new DOMException('Simulated mid-session IDB error', 'UnknownError');
+            }
+            return origTx(storeNames, mode);
+          }) as typeof db.transaction;
+          if (origOnSuccess) {
+            origOnSuccess.call(req, new Event('success'));
+          }
+        });
+        return req;
+      },
+    } as unknown as IDBFactory;
+
+    const store = createLawmateStore({ dbName, indexedDB: flakyFactory });
+
+    // Initial reads populate from real IndexedDB
+    expect(await store.getBookmarks()).toEqual([entry]);
+    expect(await store.getReadIds()).toEqual([entry.precedentId]);
+    expect(await store.getSettings()).toEqual(customSettings);
+    expect(await store.getCachedFeed()).toEqual(SEED_FEED_PAYLOAD);
+    expect(store.isUsingFallback()).toBe(false);
+
+    // Simulate mid-session IndexedDB failure
+    failTransactions = true;
+
+    expect(await store.getBookmarks()).toEqual([entry]);
+    expect(store.isUsingFallback()).toBe(true);
+    expect(await store.getReadIds()).toEqual([entry.precedentId]);
+    expect(await store.getSettings()).toEqual(customSettings);
+    expect(await store.getCachedFeed()).toEqual(SEED_FEED_PAYLOAD);
+
+    await store.close();
+  });
 });

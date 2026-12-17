@@ -94,6 +94,25 @@ describe('storage/settings: anti-flash startup, legacy migration & DOM idempoten
     expect(document.documentElement.dataset.fontSize).toBe('large');
   });
 
+  it('regression: inline index.html head script falls back to legacy keys when primary or legacy JSON is corrupt', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
+    expect(scriptMatch?.[1]).toBeTruthy();
+
+    localStorage.setItem(SETTINGS_STORAGE_KEY, '{corrupt-primary-json');
+    localStorage.setItem(LEGACY_SETTINGS_KEY, '{corrupt-legacy-json');
+    localStorage.setItem(LEGACY_THEME_KEY, 'dark');
+    localStorage.setItem(LEGACY_FONT_SIZE_KEY, '18.5px');
+
+    window.eval(scriptMatch![1]!);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.dataset.fontSize).toBe('xlarge');
+    expect(readStoredSettingsMirror(localStorage)).toMatchObject({
+      theme: 'dark',
+      fontSize: 'xlarge',
+    });
+  });
+
   it('migrates legacy storage keys into v1 mirror synchronously on startup', () => {
     localStorage.setItem(
       LEGACY_SETTINGS_KEY,
@@ -390,5 +409,92 @@ describe('storage/settings: race-safe hydration & cross-tab live sync', () => {
       }),
     );
     expect(changes).toHaveLength(1);
+  });
+
+  it('regression: syncs across separate module realms via BroadcastChannel without controllerId collisions', async () => {
+    const HubBroadcastChannel = createBroadcastHub();
+    const docA = document.implementation.createHTMLDocument('realm-a');
+    const docB = document.implementation.createHTMLDocument('realm-b');
+
+    vi.resetModules();
+    const modA = await import('../settings.ts');
+    vi.resetModules();
+    const modB = await import('../settings.ts');
+
+    const storeA = createLawmateStore({ indexedDB: null });
+    const storeB = createLawmateStore({ indexedDB: null });
+
+    const ctrlA = modA.createSettingsController({
+      store: storeA,
+      storage: null,
+      document: docA,
+      window: null,
+      BroadcastChannelImpl: HubBroadcastChannel,
+      channelName: 'lawmate-realm-sync',
+    });
+    const ctrlB = modB.createSettingsController({
+      store: storeB,
+      storage: null,
+      document: docB,
+      window: null,
+      BroadcastChannelImpl: HubBroadcastChannel,
+      channelName: 'lawmate-realm-sync',
+    });
+
+    await ctrlA.update({ theme: 'dark', fontSize: 'large' });
+
+    expect(ctrlB.getSettings().theme).toBe('dark');
+    expect(ctrlB.getSettings().fontSize).toBe('large');
+    expect(docB.documentElement.dataset.theme).toBe('dark');
+    expect(docB.documentElement.dataset.fontSize).toBe('large');
+
+    ctrlA.dispose();
+    ctrlB.dispose();
+  });
+
+  it('regression: hydrate() mirror backfill is serialized through writeQueue and never clobbers concurrent update()', async () => {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_USER_SETTINGS, theme: 'dark' }),
+    );
+
+    const backfillStarted = createDeferred<void>();
+    const backfillGate = createDeferred<void>();
+    let persisted: UserSettings | null = null;
+    let saveCallCount = 0;
+
+    const store: LawmateStore = {
+      ...createLawmateStore({ indexedDB: null }),
+      getSettings: async () => null,
+      saveSettings: async (next) => {
+        saveCallCount += 1;
+        if (saveCallCount === 1) {
+          backfillStarted.resolve();
+          await backfillGate.promise;
+        }
+        persisted = next;
+      },
+    };
+
+    const ctrl = createSettingsController({
+      store,
+      storage: localStorage,
+      document,
+      window,
+      BroadcastChannelImpl: null,
+    });
+
+    const hydratePromise = ctrl.hydrate();
+    await backfillStarted.promise;
+
+    const updatePromise = ctrl.update({ theme: 'light' });
+    backfillGate.resolve();
+    await Promise.all([hydratePromise, updatePromise]);
+
+    expect(ctrl.getSettings().theme).toBe('light');
+    expect(persisted).not.toBeNull();
+    expect((persisted as unknown as UserSettings).theme).toBe('light');
+
+    ctrl.dispose();
   });
 });

@@ -41,13 +41,13 @@ Executed in Vitest with `@vitest-environment jsdom` and `fake-indexeddb`:
   - Reload round-trip persistence across separate `createLawmateStore` instances for `bookmarks`, `readIds`, `settings`, and `cachedFeed`
   - Fail-closed rejection of invalid bookmarks and malformed `FeedPayload` writes
   - Atomic `replaceAllData` preserving `cachedFeed`
-  - Graceful in-memory fallback when `indexedDB` is unavailable, throws `SecurityError`, or fails asynchronously
+  - Graceful in-memory fallback when `indexedDB` is unavailable, throws `SecurityError`, or fails asynchronously, plus mid-session fallback retention of previously read records
 - **`storage/__tests__/settings.test.ts`:**
-  - Direct execution of `index.html` inline `<head>` script in `jsdom` verifying zero-flash `data-theme` / `data-font-size` initialization for v1 and legacy storage keys
+  - Direct execution of `index.html` inline `<head>` script in `jsdom` verifying zero-flash `data-theme` / `data-font-size` initialization for v1 and legacy storage keys (including fallback past corrupt primary/legacy JSON)
   - Legacy `localStorage` migration (`lawmate_settings`, `lawmate_theme`, `lawmate_font_size`) and `SecurityError`-safe fallback
   - `MutationObserver` proof of idempotent `applySettingsToDocument` (zero redundant DOM mutations)
-  - Deferred-promise concurrency tests proving slow IndexedDB `hydrate()` and out-of-order `update()` writes never overwrite newer state
-  - Cross-tab live sync via `BroadcastChannel` and `window` `storage` event fallback with zero extra IndexedDB writes and corrupt payload rejection
+  - Deferred-promise concurrency tests proving slow IndexedDB `hydrate()`, serialized `hydrate()` mirror backfill, and out-of-order `update()` writes never overwrite newer state
+  - Cross-tab live sync across separate module realms via `BroadcastChannel` and `window` `storage` event fallback with zero extra IndexedDB writes and corrupt payload rejection
 - **`storage/__tests__/backup.test.ts`:**
   - `exportLibraryBackup` / `importLibraryBackup` round-trip in `replace` and `merge` modes
   - Fail-closed rejection of malformed JSON, unsupported schema versions, invalid dates/snapshots, and XSS URL sanitization inside imported snapshots

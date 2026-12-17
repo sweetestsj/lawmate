@@ -234,9 +234,12 @@ export function createLawmateStore(options: LawmateStoreOptions = {}): LawmateSt
           | undefined;
         await transactionDone(tx);
         if (!record || record.value === undefined || record.value === null) {
+          memorySettings = null;
           return null;
         }
-        return parseUserSettings(record.value);
+        const parsed = parseUserSettings(record.value);
+        memorySettings = { ...parsed };
+        return parsed;
       } catch {
         switchToFallback();
         return memorySettings ? { ...memorySettings } : null;
@@ -272,10 +275,12 @@ export function createLawmateStore(options: LawmateStoreOptions = {}): LawmateSt
         await transactionDone(tx);
 
         const parsed: BookmarkEntry[] = [];
+        memoryBookmarks.clear();
         for (const item of rawList) {
           const entry = parseBookmarkEntry(item);
           if (entry) {
             parsed.push(entry);
+            memoryBookmarks.set(entry.precedentId, entry);
           }
         }
         return sortBookmarksDeterministic(parsed);
@@ -338,6 +343,7 @@ export function createLawmateStore(options: LawmateStoreOptions = {}): LawmateSt
         await transactionDone(tx);
 
         const ids: string[] = [];
+        memoryReadState.clear();
         for (const item of rawList) {
           if (
             item &&
@@ -345,7 +351,13 @@ export function createLawmateStore(options: LawmateStoreOptions = {}): LawmateSt
             'precedentId' in item &&
             typeof item.precedentId === 'string'
           ) {
-            ids.push(item.precedentId);
+            const trimmedId = item.precedentId.trim();
+            if (trimmedId.length > 0) {
+              ids.push(trimmedId);
+              const readAt =
+                'readAt' in item && typeof item.readAt === 'string' ? item.readAt : '';
+              memoryReadState.set(trimmedId, { precedentId: trimmedId, readAt });
+            }
           }
         }
         return normalizeReadIds(ids);
@@ -407,9 +419,12 @@ export function createLawmateStore(options: LawmateStoreOptions = {}): LawmateSt
         )) as MetaRecord | undefined;
         await transactionDone(tx);
         if (!record || record.value === undefined) {
+          memoryCachedFeed = null;
           return null;
         }
-        return parseFeedPayload(record.value);
+        const parsed = parseFeedPayload(record.value);
+        memoryCachedFeed = parsed;
+        return parsed;
       } catch {
         switchToFallback();
         return memoryCachedFeed ? parseFeedPayload(memoryCachedFeed) : null;
