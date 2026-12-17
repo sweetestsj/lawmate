@@ -131,7 +131,7 @@ Every module in `src/core/` adheres to strict invariants:
 - **Share & TTS:** `sharePrecedent` (`navigator.share` -> `AbortError` cancel -> `clipboard.writeText` -> hidden `<textarea>` `execCommand('copy')`) and `createSpeechController` (`ko-KR`, `gen++`-guarded callbacks, `0.9×`/`1.0×`/`1.1×` speed selector, async error surfacing via `Toast`).
 
 ### 4. PWA & GitHub Pages Deployment (`vite.config.ts`, `.github/workflows/deploy.yml`)
-- Configurable `VITE_BASE_PATH` (default `'/'`, `'/lawmate/'` in `.github/workflows/deploy.yml`) aligns Vite `base`, `manifest.start_url` / `scope`, relative `./icon.svg`, and base-agnostic Workbox `feeds/[^/]+\.json$` `StaleWhileRevalidate` runtime caching.
+- Configurable `VITE_BASE_PATH` (defaults to `'/'` in `vite.config.ts` for local `npm run dev` / `npm run test:e2e`, and `'/lawmate/'` in Docker/Compose and `.github/workflows/deploy.yml`) aligns Vite `base`, `manifest.start_url` / `scope`, relative `./icon.svg`, and base-agnostic Workbox `feeds/[^/]+\.json$` `StaleWhileRevalidate` runtime caching.
 - `.github/workflows/deploy.yml` builds `./dist` with `VITE_BASE_PATH=/lawmate/` and deploys via `actions/deploy-pages@v4` on pushes to `main`.
 
 ### 5. Containerization & Static PWA Hosting (`Dockerfile`, `docker/nginx.conf.template`, `docker-compose.yml`)
@@ -139,12 +139,14 @@ Every module in `src/core/` adheres to strict invariants:
   - `deps` (`node:22-bookworm-slim`): clean `npm ci` from `package.json` + `package-lock.json` under `USER node`.
   - `dev` (from `deps`): Vite HMR server exposed on port `5173` as `USER node` (also reused by `test`).
   - `sync` (from `dev`): drops privileges via `setpriv` to the mounted `./public/feeds` owner UID/GID (or `node`), ensuring host-writable feed updates with zero root-owned files.
-  - `builder` (from `deps`): normalizes `ARG VITE_BASE_PATH=/` (leading + trailing slash) and produces `./dist` as `USER node`.
-  - `web` (`nginxinc/nginx-unprivileged:alpine`, `USER 101`): removes stock `/usr/share/nginx/html/*` (`50x.html`), places `./dist` under the normalized base subpath, renders `docker/nginx.conf.template` -> `/etc/nginx/conf.d/default.conf`, validates `nginx -t` as `USER 101`, exposes port `8080`, and runs a live `HEALTHCHECK` verifying `id="root"` at `http://127.0.0.1:8080${BASE}`.
+  - `builder` (from `deps`): normalizes `ARG VITE_BASE_PATH=/lawmate/` (leading + trailing slash) and produces `./dist` as `USER node`.
+  - `web` (`nginxinc/nginx-unprivileged:alpine`, `USER 101`): removes stock `/usr/share/nginx/html/*` (`50x.html`), places `./dist` under the normalized base subpath (default `/lawmate/`, with `/` and `/lawmate` returning `302 /lawmate/`), renders `docker/nginx.conf.template` -> `/etc/nginx/conf.d/default.conf`, validates `nginx -t` as `USER 101`, exposes port `8080`, and runs a live `HEALTHCHECK` verifying `id="root"` at `http://127.0.0.1:8080${BASE}`.
   - `e2e` (`node:22-bookworm-slim`): sets `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`, installs Playwright Chromium + OS deps (`npx playwright install --with-deps chromium`), sets read/exec permissions for `USER node`, and runs `npm run test:e2e`.
 - **PWA-aware Nginx configuration (`docker/nginx.conf.template`):**
   - Preserves `/etc/nginx/mime.types` (`.svg` → `image/svg+xml`, `.js`, `.css`, `.json`) while adding `application/manifest+json` for `.webmanifest`.
   - Sets `Cache-Control: no-cache` on `<base>index.html`, `<base>sw.js`, `<base>registerSW.js`, `<base>manifest.webmanifest`, and `<base>feeds/` (which uses `location ^~ <base>feeds/ { try_files $uri =404; ... }` so directory roots and nested nonexistent paths fail closed with `404`), and `public, max-age=31536000, immutable` on `2xx`/`3xx` `<base>assets/` responses.
   - Emits `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` across all locations, uses `absolute_redirect off;` for port-preserving subpath redirects when `VITE_BASE_PATH != /`, and routes SPA paths via `try_files $uri $uri/ <base>index.html;`.
-- **Docker Compose orchestration (`docker-compose.yml`):**
-  - Default `web` service (`docker compose up`), `dev` profile (`docker compose --profile dev up`), `test` profile (`docker compose run --rm test` and `docker compose run --rm e2e` with `ipc: host`), and `sync` profile (`docker compose run --rm sync` writing to mounted `./public/feeds`).
+- **Docker Compose orchestration (`docker-compose.yml`) & Tailscale Funnel:**
+  - Default `web` service (`docker compose up -d --build`) builds with `VITE_BASE_PATH=/lawmate/`, sets `restart: unless-stopped`, and binds loopback-only `"${LAWMATE_BIND:-127.0.0.1}:${LAWMATE_PORT:-8080}:8080"` (overridable via `LAWMATE_BIND=0.0.0.0` for LAN access or `VITE_BASE_PATH=/` for root hosting).
+  - Designed to sit behind `tailscale funnel --bg --https=443 --set-path=/lawmate http://127.0.0.1:8080/lawmate`, sharing port `443` on `/lawmate` without modifying `/` or alternate Funnel ports (`8443`/`10000`).
+  - Also includes `dev` profile (`docker compose --profile dev up`), `test` profile (`docker compose run --rm test` and `docker compose run --rm e2e` with `ipc: host`), and `sync` profile (`docker compose run --rm sync` writing to mounted `./public/feeds`).

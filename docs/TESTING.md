@@ -22,11 +22,23 @@ docker compose config -q           # Validate Compose YAML & variable defaults
 docker compose run --rm test       # Run npm run typecheck && npm test && npm run build in Node 22 container
 docker compose run --rm e2e        # Run Tier 3 real-Chromium Playwright E2E suite inside container
 docker compose run --rm sync       # Run npm run sync:feeds into mounted ./public/feeds/
-docker compose up -d --build       # Start production unprivileged Nginx PWA server on http://127.0.0.1:8080
-VITE_BASE_PATH=/lawmate/ LAWMATE_PORT=18080 docker compose up -d --build web  # Verify subpath hosting on /lawmate/
+docker compose up -d --build --wait web  # Start production unprivileged Nginx PWA server on http://127.0.0.1:8080/lawmate/
+VITE_BASE_PATH=/ LAWMATE_PORT=18080 docker compose up -d --build web  # Optional: verify root hosting on /
 docker compose --profile dev up    # Start Vite HMR dev server on http://127.0.0.1:5173
 docker compose down                # Stop and remove containers
 ```
+
+### Live Subpath & Tailscale Funnel Checks
+After `docker compose up -d --build --wait web`, verify the default `/lawmate/` responses and clean teardown:
+- `http://127.0.0.1:8080/` → `302` with `Location: /lawmate/`
+- `http://127.0.0.1:8080/lawmate` → `302` with `Location: /lawmate/`
+- `http://127.0.0.1:8080/lawmate/` → `200` containing `id="root"`
+- `http://127.0.0.1:8080/lawmate/manifest.webmanifest` → `200` (`application/manifest+json`)
+- `http://127.0.0.1:8080/lawmate/sw.js` → `200`
+- `http://127.0.0.1:8080/lawmate/feeds/latest.json` → `200`
+- `http://127.0.0.1:8080/lawmate/feeds/` → `404`
+- On a Tailscale-enabled host: `tailscale funnel --bg --https=443 --set-path=/lawmate http://127.0.0.1:8080/lawmate` followed by `tailscale funnel status`
+- Clean up with `docker compose down` and confirm zero remaining `lawmate` containers.
 
 ## Three-Tier Test Pyramid
 

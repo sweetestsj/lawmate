@@ -43,7 +43,7 @@ npx playwright install chromium
 Run Lawmate, the Vite HMR dev server, all Tier 1–3 test suites, and feed sync in reproducible containers without installing Node or Playwright Chromium on the host:
 
 ```bash
-docker compose up --build          # Production static PWA via Nginx on http://localhost:8080 (LAWMATE_PORT)
+docker compose up -d --build       # Production static PWA via Nginx on http://127.0.0.1:8080/lawmate/
 docker compose --profile dev up    # Vite HMR dev server on http://localhost:5173 (LAWMATE_DEV_PORT)
 docker compose run --rm test       # Tier 1+2 verification: typecheck, Vitest unit/integration tests, production build
 docker compose run --rm e2e        # Tier 3 verification: Playwright real-Chromium E2E suite in container
@@ -51,9 +51,34 @@ docker compose run --rm sync       # Generate public/feeds/*.json (pass LAW_GO_K
 docker compose down                # Stop and clean up running containers
 ```
 
-Optional overrides: `LAWMATE_PORT` (default `8080`), `LAWMATE_DEV_PORT` (default `5173`), `VITE_BASE_PATH` (default `/`), and `LAW_GO_KR_OC`.
+By default, `docker compose up -d --build` serves Lawmate at `http://127.0.0.1:8080/lawmate/` (with `/` redirecting `302` to `/lawmate/`), binds loopback-only to `127.0.0.1:8080`, and sets `restart: unless-stopped`.
+
+Optional overrides: `LAWMATE_BIND` (default `127.0.0.1`; set `LAWMATE_BIND=0.0.0.0` for LAN access), `LAWMATE_PORT` (default `8080`), `LAWMATE_DEV_PORT` (default `5173`), `VITE_BASE_PATH` (default `/lawmate/` in Docker/Compose; set `VITE_BASE_PATH=/` for root hosting, while `vite.config.ts` / local `npm run dev` stays at `/`), and `LAW_GO_KR_OC`.
 
 ## Deployment
+
+### Tailscale Funnel (Subpath on Port 443)
+Expose the local Docker Compose `web` container (`127.0.0.1:8080/lawmate/`) over HTTPS without exposing port `8080` to the LAN:
+
+1. Clone and start the production container:
+   ```bash
+   git clone https://github.com/sweetestsj/lawmate.git
+   cd lawmate
+   docker compose up -d --build --wait web
+   ```
+2. Publish the `/lawmate` subpath on port `443` via Tailscale Funnel:
+   ```bash
+   tailscale funnel --bg --https=443 --set-path=/lawmate http://127.0.0.1:8080/lawmate
+   ```
+   Using `--set-path=/lawmate` shares port `443` on your Tailscale host without touching `/` or other Funnel ports (`8443`/`10000`).
+3. Verify the active Funnel route:
+   ```bash
+   tailscale funnel status
+   ```
+4. Turn off the Funnel route when no longer needed:
+   ```bash
+   tailscale funnel --https=443 --set-path=/lawmate off
+   ```
 
 ### GitHub Pages (Included Workflow)
 `.github/workflows/deploy.yml` builds the static bundle with `VITE_BASE_PATH=/lawmate/` and publishes `./dist` via GitHub Actions Pages (`actions/deploy-pages@v4`) on every push to `main` or manual `workflow_dispatch`.
@@ -61,7 +86,7 @@ Optional overrides: `LAWMATE_PORT` (default `8080`), `LAWMATE_DEV_PORT` (default
 2. *(Optional)* In GitHub **Settings → Secrets and variables → Actions**, add `LAW_GO_KR_OC` to enable daily `07:00 KST` live feed updates via `.github/workflows/sync-precedents.yml`.
 
 ### Cloudflare Pages (or Root Static Hosting)
-- **Build command:** `npm run build` (uses default `VITE_BASE_PATH=/`)
+- **Build command:** `npm run build` (uses `vite.config.ts` default `VITE_BASE_PATH=/`)
 - **Build output directory:** `dist`
 - **Node.js version:** `22`
 

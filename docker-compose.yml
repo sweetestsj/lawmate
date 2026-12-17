@@ -4,11 +4,12 @@ services:
       context: .
       target: web
       args:
-        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/lawmate/}
+    restart: unless-stopped
     ports:
-      - "${LAWMATE_PORT:-8080}:8080"
+      - "${LAWMATE_BIND:-127.0.0.1}:${LAWMATE_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD-SHELL", "BASE=$$(cat /etc/nginx/base_path 2>/dev/null || printf '%s' '$${LAWMATE_BASE_PATH:-/}'); wget -qO- \"http://127.0.0.1:8080$${BASE}\" | grep -q 'id=\"root\"' || exit 1"]
+      test: ["CMD-SHELL", "BASE=$$(cat /etc/nginx/base_path 2>/dev/null || printf '%s' '$${LAWMATE_BASE_PATH:-/lawmate/}'); wget -qO- \"http://127.0.0.1:8080$${BASE}\" | grep -q 'id=\"root\"' || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 3
