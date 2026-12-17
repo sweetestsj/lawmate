@@ -70,6 +70,14 @@ function shouldUpgradeFeed(
   return candidate.generatedAt > current.generatedAt;
 }
 
+function isNavigatorOffline(): boolean {
+  try {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+  } catch {
+    return false;
+  }
+}
+
 function cloneSnapshot(snapshot: FeedLoadSnapshot): FeedLoadSnapshot {
   return {
     feed: snapshot.feed,
@@ -145,7 +153,10 @@ export function createFeedLoader(options: FeedLoaderOptions = {}): FeedLoader {
             return;
           }
           if (shouldUpgradeFeed(current.feed, cached, false)) {
-            current = { feed: cached, status: 'cached' };
+            current = {
+              feed: cached,
+              status: isNavigatorOffline() ? 'offline' : 'cached',
+            };
             emit(current);
           }
         } catch {
@@ -154,7 +165,7 @@ export function createFeedLoader(options: FeedLoaderOptions = {}): FeedLoader {
       })();
 
       const networkTask = (async () => {
-        if (typeof fetchFn !== 'function') {
+        if (typeof fetchFn !== 'function' || isNavigatorOffline()) {
           return;
         }
         try {
@@ -191,9 +202,11 @@ export function createFeedLoader(options: FeedLoaderOptions = {}): FeedLoader {
         if (activeAbortController === abortController) {
           activeAbortController = null;
         }
-        if (!networkSucceeded && current.status === 'seed') {
-          current = { feed: current.feed, status: 'offline' };
-          emit(current);
+        if (isNavigatorOffline() || (!networkSucceeded && current.status === 'seed')) {
+          if (current.status !== 'offline') {
+            current = { feed: current.feed, status: 'offline' };
+            emit(current);
+          }
         }
       }
 

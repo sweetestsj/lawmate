@@ -325,6 +325,12 @@ export function App({
     }
   }, [settings.speechRate]);
 
+  useEffect(() => {
+    if (speechState.error) {
+      showToast(speechState.error);
+    }
+  }, [speechState.error, showToast]);
+
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     const ctrl = activeSettingsCtrlRef.current;
     if (ctrl) {
@@ -509,13 +515,9 @@ export function App({
       setSpeechState(ctrl.getState());
       return;
     }
-    const started = ctrl.speak(activePrecedent, settings.speechRate);
-    const nextState = ctrl.getState();
-    setSpeechState(nextState);
-    if (!started && nextState.error) {
-      showToast(nextState.error);
-    }
-  }, [activePrecedent, settings.speechRate, showToast]);
+    ctrl.speak(activePrecedent, settings.speechRate);
+    setSpeechState(ctrl.getState());
+  }, [activePrecedent, settings.speechRate]);
 
   const handleChangeSpeechRate = useCallback(
     (rate: SpeechRate) => {
