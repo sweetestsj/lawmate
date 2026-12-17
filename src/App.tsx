@@ -218,7 +218,7 @@ export function App({
     const rGen = readGuardRef.current.next();
     void store.getReadIds().then((loadedReadIds) => {
       if (readGuardRef.current.isCurrent(rGen)) {
-        setReadIds(new Set(loadedReadIds));
+        setReadIds((prev) => new Set([...prev, ...loadedReadIds]));
       }
     });
 
@@ -275,6 +275,18 @@ export function App({
       }
     };
   }, [externalSpeechController]);
+
+  // Sync speech rate when settings change asynchronously (hydration, backup import, cross-tab sync)
+  useEffect(() => {
+    const ctrl = activeSpeechCtrlRef.current;
+    if (!ctrl) {
+      return;
+    }
+    if (Math.abs(ctrl.getState().rate - settings.speechRate) > 1e-6) {
+      ctrl.setRate(settings.speechRate);
+      setSpeechState(ctrl.getState());
+    }
+  }, [settings.speechRate]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     const ctrl = activeSettingsCtrlRef.current;
@@ -362,12 +374,11 @@ export function App({
     }
   }, [activePrecedentId]);
 
-  // Mark active precedent as read in IndexedDB
+  // Mark active precedent as read in IndexedDB without invalidating initial readIds hydration
   useEffect(() => {
     if (!activePrecedentId || readIdsRef.current.has(activePrecedentId)) {
       return;
     }
-    readGuardRef.current.next();
     setReadIds((prev) => {
       if (prev.has(activePrecedentId)) {
         return prev;
@@ -626,7 +637,7 @@ export function App({
           setBookmarks(reloadedBookmarks);
         }
         if (readGuardRef.current.isCurrent(rGen)) {
-          setReadIds(new Set(reloadedReadIds));
+          setReadIds((prev) => new Set([...prev, ...reloadedReadIds]));
         }
         if (result.settings) {
           await updateSettings(result.settings);

@@ -56,7 +56,7 @@ Executed in Vitest with `@vitest-environment jsdom`, `fake-indexeddb`, and React
 - **`services/__tests__/speech.test.ts`:**
   - Graceful degradation when `speechSynthesis` is unsupported, `ko-KR` voice selection, rate switching (`0.9×`/`1.0×`/`1.1×`), and `gen++` stale `onend`/`onerror` callback immunity when stopping or switching precedents
 - **`__tests__/App.test.tsx`:**
-  - Full React Testing Library integration tests (including React `StrictMode`) covering instant `0 ms` `전원합의체` render, 3-step font-size & Light/Dark toggles, category strip switching, 3-layer drawer expansion + unsafe URL omission, `이전`/`다음` & keyboard `ArrowLeft`/`ArrowRight` navigation, 1-tap share toast, Korean TTS playback & cancellation on switch, and `내 판례함` bookmark/folder/note IndexedDB persistence, offline search, and JSON backup import/export
+  - Full React Testing Library integration tests (including React `StrictMode`) covering instant `0 ms` `전원합의체` render, 3-step font-size & Light/Dark toggles, category strip switching, 3-layer drawer expansion + unsafe URL omission, `이전`/`다음` & keyboard `ArrowLeft`/`ArrowRight` navigation, 1-tap share toast, Korean TTS playback, async `speechRate` sync & cancellation on switch, historical IndexedDB `readIds` preservation across mount `markRead`, `내 판례함` bookmark/folder/note IndexedDB persistence, vanished custom folder fallback to `전체`, offline search, and JSON backup import/export
 - **Planned (Phase 2):**
   - Real `law.go.kr` XML fixture parsing (`prec` / `detc`) and `feedLoader` race tests
 

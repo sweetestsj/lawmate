@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App.tsx';
-import { SEED_PRECEDENTS, type Precedent } from '../core/index.ts';
+import { DEFAULT_USER_SETTINGS, SEED_PRECEDENTS, type Precedent } from '../core/index.ts';
 import { createSpeechController } from '../services/speech.ts';
 import { createLawmateStore } from '../storage/db.ts';
 
@@ -364,6 +364,137 @@ describe('App: Classic Legal Journal UI integration', () => {
     expect(screen.getByRole('status')).toHaveTextContent('보관을 해제했습니다');
 
     await reloadedStore.close();
+    await store.close();
+  });
+
+  it('regression: preserves pre-existing IndexedDB readIds alongside active mount markRead in UI & backup export', async () => {
+    const user = userEvent.setup();
+    const { store, speechController } = createIsolatedDeps('app-readids-hydrate');
+
+    // Pre-populate historical read state prior to mount
+    await store.markRead(SEED_PRECEDENTS[1]!.id, '2025-12-18T08:00:00Z');
+    await store.markRead(SEED_PRECEDENTS[2]!.id, '2025-12-18T09:00:00Z');
+
+    const OrigBlob = globalThis.Blob;
+    let exportedJsonText = '';
+    globalThis.Blob = function SpyBlob(parts?: BlobPart[], options?: BlobPropertyBag) {
+      if (Array.isArray(parts) && typeof parts[0] === 'string') {
+        exportedJsonText = parts[0];
+      }
+      return new OrigBlob(parts, options);
+    } as unknown as typeof Blob;
+
+    try {
+      render(
+        <App
+          store={store}
+          settingsStorage={localStorage}
+          speechController={speechController}
+        />,
+      );
+
+      // Wait for async readIds hydration + mount markRead for SEED_PRECEDENTS[0]
+      await waitFor(async () => {
+        const persisted = await store.getReadIds();
+        expect(persisted).toContain(SEED_PRECEDENTS[0]!.id);
+      });
+
+      const tablist = screen.getByRole('tablist', { name: '판례 분류 탭' });
+      await user.click(within(tablist).getByRole('tab', { name: /내 판례함/ }));
+      await user.click(screen.getByRole('button', { name: 'JSON 백업 내보내기' }));
+
+      const parsedBackup = JSON.parse(exportedJsonText) as { readIds: string[] };
+      expect(parsedBackup.readIds).toContain(SEED_PRECEDENTS[0]!.id);
+      expect(parsedBackup.readIds).toContain(SEED_PRECEDENTS[1]!.id);
+      expect(parsedBackup.readIds).toContain(SEED_PRECEDENTS[2]!.id);
+    } finally {
+      globalThis.Blob = OrigBlob;
+      await store.close();
+    }
+  });
+
+  it('regression: falls back selected custom folder to 전체 when its last bookmark is deleted or moved', async () => {
+    const user = userEvent.setup();
+    const { store, speechController } = createIsolatedDeps('app-vanished-folder');
+
+    await store.putBookmark({
+      precedentId: SEED_PRECEDENTS[0]!.id,
+      folder: '커스텀폴더',
+      note: '임시',
+      savedAt: '2025-12-18T10:00:00Z',
+      snapshot: SEED_PRECEDENTS[0]!,
+    });
+    await store.putBookmark({
+      precedentId: SEED_PRECEDENTS[1]!.id,
+      folder: '형사',
+      note: '',
+      savedAt: '2025-12-18T09:00:00Z',
+      snapshot: SEED_PRECEDENTS[1]!,
+    });
+
+    render(
+      <App
+        store={store}
+        settingsStorage={localStorage}
+        speechController={speechController}
+      />,
+    );
+
+    const tablist = screen.getByRole('tablist', { name: '판례 분류 탭' });
+    await user.click(within(tablist).getByRole('tab', { name: /내 판례함/ }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '커스텀폴더' })).toBeInTheDocument();
+    });
+
+    // Select custom folder filter
+    await user.click(screen.getByRole('button', { name: '커스텀폴더' }));
+    expect(screen.getByRole('button', { name: '커스텀폴더' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByText(SEED_PRECEDENTS[0]!.title)).toBeInTheDocument();
+    expect(screen.queryByText(SEED_PRECEDENTS[1]!.title)).not.toBeInTheDocument();
+
+    // Delete the only bookmark in '커스텀폴더'
+    await user.click(screen.getByRole('button', { name: '보관 해제' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '커스텀폴더' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(SEED_PRECEDENTS[1]!.title)).toBeInTheDocument();
+
+    await store.close();
+  });
+
+  it('regression: syncs asynchronously hydrated speechRate to speech controller', async () => {
+    const user = userEvent.setup();
+    const { store, speechController, spokenUtterances } = createIsolatedDeps('app-speechrate-sync');
+
+    await store.saveSettings({
+      ...DEFAULT_USER_SETTINGS,
+      speechRate: 0.9,
+    });
+
+    render(
+      <App
+        store={store}
+        settingsStorage={localStorage}
+        speechController={speechController}
+      />,
+    );
+
+    // Wait for IndexedDB settings hydration to apply speechRate: 0.9
+    await waitFor(() => {
+      expect(speechController.getState().rate).toBe(0.9);
+    });
+
+    await user.click(screen.getByRole('button', { name: '음성으로 듣기' }));
+    expect(spokenUtterances).toHaveLength(1);
+    expect(spokenUtterances[0]?.rate).toBe(0.9);
+    expect(screen.getByRole('button', { name: '0.9×' })).toHaveAttribute('aria-pressed', 'true');
+
     await store.close();
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   PRECEDENT_CATEGORIES,
   formatDecisionLine,
@@ -69,16 +69,24 @@ export function LibraryView({
     return chips;
   }, [bookmarks]);
 
+  const activeFolder = folderChips.includes(selectedFolder) ? selectedFolder : '전체';
+
+  useEffect(() => {
+    if (selectedFolder !== activeFolder) {
+      setSelectedFolder('전체');
+    }
+  }, [activeFolder, selectedFolder]);
+
   const filteredItems = useMemo(() => {
     const searched = searchPrecedents(savedPrecedents, query, bookmarks);
-    if (selectedFolder === '전체') {
+    if (activeFolder === '전체') {
       return searched;
     }
     return searched.filter((p) => {
       const entry = bookmarkMap.get(p.id);
-      return entry?.folder === selectedFolder;
+      return entry?.folder === activeFolder;
     });
-  }, [savedPrecedents, query, bookmarks, selectedFolder, bookmarkMap]);
+  }, [savedPrecedents, query, bookmarks, activeFolder, bookmarkMap]);
 
   function startEditing(entry: BookmarkEntry): void {
     setEditingId(entry.precedentId);
@@ -176,7 +184,7 @@ export function LibraryView({
           aria-label="보관함 폴더 필터"
         >
           {folderChips.map((folder) => {
-            const active = selectedFolder === folder;
+            const active = activeFolder === folder;
             return (
               <button
                 key={folder}
