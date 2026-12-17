@@ -16,7 +16,7 @@ ENTRYPOINT ["sh", "-c", "TARGET_UID=$(stat -c '%u' /app/public/feeds); TARGET_GI
 CMD ["npm", "run", "sync:feeds"]
 
 FROM deps AS builder
-ARG VITE_BASE_PATH=/
+ARG VITE_BASE_PATH=/lawmate/
 COPY --chown=node:node . .
 RUN set -eu; \
   RAW="${VITE_BASE_PATH:-/}"; \
@@ -27,7 +27,7 @@ RUN set -eu; \
   VITE_BASE_PATH="$BASE" npm run build
 
 FROM nginxinc/nginx-unprivileged:alpine AS web
-ARG VITE_BASE_PATH=/
+ARG VITE_BASE_PATH=/lawmate/
 ENV LAWMATE_BASE_PATH=${VITE_BASE_PATH}
 USER root
 COPY docker/nginx.conf.template /tmp/nginx.conf.template
@@ -66,7 +66,7 @@ USER 101
 RUN nginx -t
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD sh -c 'BASE="$(cat /etc/nginx/base_path 2>/dev/null || printf /)"; wget -qO- "http://127.0.0.1:8080${BASE}" | grep -q "id=\"root\"" || exit 1'
+  CMD sh -c 'BASE="$(cat /etc/nginx/base_path 2>/dev/null || printf /lawmate/)"; wget -qO- "http://127.0.0.1:8080${BASE}" | grep -q "id=\"root\"" || exit 1'
 
 FROM node:22-bookworm-slim AS e2e
 WORKDIR /app
