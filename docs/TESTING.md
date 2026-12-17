@@ -8,6 +8,7 @@ Lawmate enforces a **three-tier verification strategy** (`AGENTS.md` §2) with d
 npm run typecheck   # Strict TypeScript check (tsc --noEmit)
 npm test            # Run Vitest unit & integration suites once
 npm run test:watch  # Watch mode for local development
+npm run sync:feeds  # Generate static feeds in public/feeds/ (falls back to seed when LAW_GO_KR_OC is unset)
 npm run build       # Vite + Tailwind v4 + PWA Service Worker production build
 ```
 
@@ -30,6 +31,10 @@ Executed in Vitest's `node` environment with zero DOM, network, or storage mocks
   - `splitLegalParagraphs` structural marker splitting (keeping `1. 가.` / `[1] 가.` grouped), calendar date / decimal / Korean verb preservation, zero-dropped-text invariant, and linear-time whitespace regression coverage (`50,000` spaces / `\u2003` / `\n ` lines)
   - `formatShareText` executive summary formatting and unsafe URL omission
   - `buildSpeechScript` Korean TTS script generation, bracket-noise removal, unclosed/repeated bracket ReDoS regression coverage (`25,000` chars), and null/missing-field fail-closed guards
+- **`lawXmlParser.test.ts`:**
+  - Real `law.go.kr`-shaped XML fixtures for Supreme Court `prec` (`PrecSearch` / `PrecService`), Constitutional Court `detc` (`DetcSearch` / `DetcService`), and `law` statute revision notices (`LawSearch`)
+  - Category mapping (`세무`→`상사`, `특허`→`행정`, etc.), `전원합의체` / `전원재판부` / `지정재판부` detection, CDATA & `<br/>` / `<p>` cleanup while preserving `<갑 제1호증>` and parenthesized `(공2020상, 35)` citations, and `OC=` secret stripping from links
+  - Adversarial malformed/truncated XML, external/XSS URLs, DOCTYPE entity expansion bombs, and 25,000-char angle-bracket ReDoS resilience
 - **`generation.test.ts`:**
   - Monotonic `next()` / `invalidate()` behavior, invalid token rejection (`0`, `-1`, `NaN`), and simulated slow-network vs. fast-cache-hit race resolution
 - **`seed.test.ts`:**
@@ -51,14 +56,14 @@ Executed in Vitest with `@vitest-environment jsdom`, `fake-indexeddb`, and React
 - **`storage/__tests__/backup.test.ts`:**
   - `exportLibraryBackup` / `importLibraryBackup` round-trip in `replace` and `merge` modes
   - Fail-closed rejection of malformed JSON, unsupported schema versions, invalid dates/snapshots, and XSS URL sanitization inside imported snapshots
+- **`services/__tests__/feedLoader.test.ts`:**
+  - `0 ms` seed baseline, cache-to-live upgrade, slow network fetch superseded by newer `load()` (`gen++` + `AbortController`), slow IndexedDB cache-hit superseded by faster live fetch, anti-downgrade protection (`law.go.kr` never replaced by `seed` or older feed), `dispose()` cancellation, and HTTP 500 / corrupt JSON / offline fallbacks
 - **`services/__tests__/share.test.ts`:**
   - Web Share API invocation, `AbortError` cancellation handling, `navigator.clipboard.writeText` fallback, hidden `<textarea>` `execCommand('copy')` cleanup, and fail-closed null/error resilience
 - **`services/__tests__/speech.test.ts`:**
   - Graceful degradation when `speechSynthesis` is unsupported, `ko-KR` voice selection, rate switching (`0.9×`/`1.0×`/`1.1×`), and `gen++` stale `onend`/`onerror` callback immunity when stopping or switching precedents
 - **`__tests__/App.test.tsx`:**
-  - Full React Testing Library integration tests (including React `StrictMode`) covering instant `0 ms` `전원합의체` render, 3-step font-size & Light/Dark toggles, category strip switching, 3-layer drawer expansion + unsafe URL omission, `이전`/`다음` & keyboard `ArrowLeft`/`ArrowRight` navigation, 1-tap share toast, Korean TTS playback, async `speechRate` sync & cancellation on switch, historical IndexedDB `readIds` preservation across mount `markRead`, `내 판례함` bookmark/folder/note IndexedDB persistence, vanished custom folder fallback to `전체`, offline search, and JSON backup import/export
-- **Planned (Phase 2):**
-  - Real `law.go.kr` XML fixture parsing (`prec` / `detc`) and `feedLoader` race tests
+  - Full React Testing Library integration tests (including React `StrictMode`) covering instant `0 ms` `전원합의체` render, live `feedLoader` upgrade (`최신 반영`), 3-step font-size & Light/Dark toggles, category strip switching, 3-layer drawer expansion + unsafe URL omission, `이전`/`다음` & keyboard `ArrowLeft`/`ArrowRight` navigation, 1-tap share toast, Korean TTS playback, async `speechRate` sync & cancellation on switch, historical IndexedDB `readIds` preservation across mount `markRead`, `내 판례함` bookmark/folder/note IndexedDB persistence, vanished custom folder fallback to `전체`, offline search, and JSON backup import/export
 
 ### Tier 3 — Real-Runtime E2E Verification (Phase 3)
 - Real Chromium Playwright tests executed against the built production app (`vite preview`) covering mobile (`390×844`) & desktop (`1280×800`) layout bounds, all 3 font sizes, Light/Dark anti-flash persistence, 1-tap share, TTS controls, `내 판례함` IndexedDB persistence, and offline Service Worker operation.

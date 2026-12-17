@@ -10,9 +10,11 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "sync:feeds": "tsx scripts/sync-precedents.ts"
   },
   "dependencies": {
+    "fast-xml-parser": "^5.12.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -28,6 +30,7 @@
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0",

@@ -6,11 +6,13 @@ import {
   type SpeechRate,
   type ThemeMode,
 } from '../core/index.ts';
+import type { FeedStatus } from '../services/index.ts';
 
 interface HeaderProps {
   latestDecisionDate: string;
   totalCount: number;
   enBancCount: number;
+  feedStatus?: FeedStatus;
   theme: ThemeMode;
   fontSize: FontSize;
   speechRate: SpeechRate;
@@ -25,10 +27,24 @@ interface HeaderProps {
   onToggleTheme: () => void;
 }
 
+function formatFeedStatusLabel(status: FeedStatus | undefined): string {
+  switch (status) {
+    case 'live':
+      return '최신 반영';
+    case 'cached':
+    case 'offline':
+      return '오프라인 보관';
+    case 'seed':
+    default:
+      return '';
+  }
+}
+
 export function Header({
   latestDecisionDate,
   totalCount,
   enBancCount,
+  feedStatus,
   theme,
   fontSize,
   speechRate,
@@ -44,6 +60,7 @@ export function Header({
 }: HeaderProps) {
   const formattedDate = latestDecisionDate ? formatKoreanDate(latestDecisionDate) : '';
   const fontSpec = FONT_SIZE_SPECS[fontSize];
+  const statusLabel = formatFeedStatusLabel(feedStatus);
 
   return (
     <header
@@ -58,6 +75,7 @@ export function Header({
           >
             {formattedDate ? `${formattedDate} 기준 · ` : ''}
             판례 {totalCount}건 · 전원합의체 {enBancCount}건
+            {statusLabel ? ` · ${statusLabel}` : ''}
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-[1.75rem]">
             오늘의 대법원 판례

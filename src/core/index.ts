@@ -51,3 +51,19 @@ export { createGenerationGuard } from './generation.ts';
 export type { GenerationGuard } from './generation.ts';
 
 export { SEED_FEED_PAYLOAD, SEED_PRECEDENTS } from './seed.ts';
+
+export {
+  cleanXmlText,
+  mergeAndSortPrecedents,
+  parseDetcDetailXml,
+  parseDetcListXml,
+  parseLawRevisionListXml,
+  parsePrecDetailXml,
+  parsePrecListXml,
+  splitXmlReferences,
+} from './lawXmlParser.ts';
+export type {
+  DetcListItem,
+  LawRevisionNotice,
+  PrecListItem,
+} from './lawXmlParser.ts';

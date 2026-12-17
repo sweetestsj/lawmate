@@ -21,8 +21,11 @@ import {
   type UserSettings,
 } from './core/index.ts';
 import {
+  createFeedLoader,
   createSpeechController,
   sharePrecedent,
+  type FeedLoader,
+  type FeedStatus,
   type SpeechController,
   type SpeechControllerOptions,
   type SpeechState,
@@ -44,6 +47,7 @@ export interface AppProps {
   settingsStorage?: Storage | null;
   speechController?: SpeechController;
   speechOptions?: SpeechControllerOptions;
+  feedLoader?: FeedLoader;
   sharePrecedentFn?: typeof sharePrecedent;
   initialPrecedents?: readonly Precedent[];
 }
@@ -123,9 +127,11 @@ export function App({
   settingsStorage,
   speechController: externalSpeechController,
   speechOptions,
+  feedLoader: externalFeedLoader,
   sharePrecedentFn = sharePrecedent,
-  initialPrecedents = SEED_PRECEDENTS,
+  initialPrecedents,
 }: AppProps) {
+  const hasCustomInitialPrecedents = initialPrecedents !== undefined;
   const [settings, setSettings] = useState<UserSettings>(() => {
     const initial = externalSettingsController
       ? externalSettingsController.getSettings()
@@ -135,8 +141,9 @@ export function App({
   });
 
   const [precedents, setPrecedents] = useState<Precedent[]>(() =>
-    sortPrecedents(initialPrecedents),
+    sortPrecedents(initialPrecedents ?? SEED_PRECEDENTS),
   );
+  const [feedStatus, setFeedStatus] = useState<FeedStatus>('seed');
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>([]);
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -170,7 +177,6 @@ export function App({
   const bookmarkGuardRef = useRef(createGenerationGuard());
   const bookmarkWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const readGuardRef = useRef(createGenerationGuard());
-  const feedGuardRef = useRef(createGenerationGuard());
   const readIdsRef = useRef(readIds);
   readIdsRef.current = readIds;
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,18 +228,49 @@ export function App({
       }
     });
 
-    const fGen = feedGuardRef.current.next();
-    void store.getCachedFeed().then((cachedFeed) => {
-      if (feedGuardRef.current.isCurrent(fGen) && cachedFeed && cachedFeed.precedents.length > 0) {
-        setPrecedents(sortPrecedents(cachedFeed.precedents));
+    const loaderOwned = !externalFeedLoader;
+    let loaderActive = true;
+    const loader =
+      externalFeedLoader ??
+      createFeedLoader({
+        store,
+        onUpdate: (snapshot) => {
+          if (!loaderActive) {
+            return;
+          }
+          setFeedStatus(snapshot.status);
+          if (
+            snapshot.status === 'live' ||
+            snapshot.status === 'cached' ||
+            (!hasCustomInitialPrecedents && snapshot.feed.precedents.length > 0)
+          ) {
+            setPrecedents(sortPrecedents(snapshot.feed.precedents));
+          }
+        },
+      });
+
+    void loader.load().then((finalSnapshot) => {
+      if (!loaderActive) {
+        return;
+      }
+      setFeedStatus(finalSnapshot.status);
+      if (
+        finalSnapshot.status === 'live' ||
+        finalSnapshot.status === 'cached' ||
+        (!hasCustomInitialPrecedents && finalSnapshot.feed.precedents.length > 0)
+      ) {
+        setPrecedents(sortPrecedents(finalSnapshot.feed.precedents));
       }
     });
 
     return () => {
+      loaderActive = false;
       unsubscribe();
       bookmarkGuardRef.current.invalidate();
       readGuardRef.current.invalidate();
-      feedGuardRef.current.invalidate();
+      if (loaderOwned) {
+        loader.dispose();
+      }
       if (owned) {
         ctrl.dispose();
       }
@@ -241,7 +278,7 @@ export function App({
         activeSettingsCtrlRef.current = null;
       }
     };
-  }, [externalSettingsController, settingsStorage, store]);
+  }, [externalFeedLoader, externalSettingsController, hasCustomInitialPrecedents, settingsStorage, store]);
 
   // StrictMode-safe Korean TTS controller
   useEffect(() => {
@@ -676,6 +713,7 @@ export function App({
           latestDecisionDate={latestDecisionDate}
           totalCount={precedents.length}
           enBancCount={enBancCount}
+          feedStatus={feedStatus}
           theme={settings.theme}
           fontSize={settings.fontSize}
           speechRate={speechState.rate}
