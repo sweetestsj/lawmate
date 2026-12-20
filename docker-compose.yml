@@ -21,7 +21,7 @@ services:
       context: .
       target: dev
     ports:
-      - "${LAWMATE_DEV_PORT:-5173}:5173"
+      - "${LAWMATE_BIND:-127.0.0.1}:${LAWMATE_DEV_PORT:-5173}:5173"
     volumes:
       - .:/app
       - /app/node_modules
