@@ -5,9 +5,6 @@ LABEL="com.lawmate.autodeploy"
 REPO_DIR="${LAWMATE_DIR:-$HOME/projects/lawmate}"
 LAUNCH_AGENTS_DIR="${LAWMATE_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 LOGS_DIR="${LAWMATE_LOGS_DIR:-$HOME/Library/Logs}"
-PLIST_PATH="$LAUNCH_AGENTS_DIR/$LABEL.plist"
-LOG_PATH="$LOGS_DIR/lawmate-autodeploy.log"
-DEPLOY_SCRIPT="$REPO_DIR/scripts/mac-auto-deploy.sh"
 LAUNCHD_PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 usage() {
@@ -22,6 +19,42 @@ Environment overrides:
   LAWMATE_LAUNCH_AGENTS_DIR  LaunchAgents dir (default: \$HOME/Library/LaunchAgents)
   LAWMATE_LOGS_DIR           Logs dir (default: \$HOME/Library/Logs)
 EOF
+}
+
+to_abs_path() {
+  local p="$1" tail="" base
+  if [ -z "$p" ]; then
+    printf 'Error: Path must not be empty.\n' >&2
+    return 1
+  fi
+  case "$p" in
+    /*) ;;
+    *) p="${PWD}/${p}" ;;
+  esac
+  while [ ! -d "$p" ]; do
+    base="$(basename -- "$p")"
+    p="$(dirname -- "$p")"
+    if [ "$base" != "." ]; then
+      if [ -z "$tail" ]; then
+        tail="$base"
+      else
+        tail="${base}/${tail}"
+      fi
+    fi
+    if [ "$p" = "/" ]; then
+      break
+    fi
+  done
+  if [ -d "$p" ]; then
+    p="$(cd -- "$p" && pwd -P)"
+  fi
+  if [ -z "$tail" ]; then
+    printf '%s\n' "$p"
+  elif [ "$p" = "/" ]; then
+    printf '/%s\n' "$tail"
+  else
+    printf '%s/%s\n' "$p" "$tail"
+  fi
 }
 
 xml_escape() {
@@ -59,6 +92,10 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
+LAUNCH_AGENTS_DIR="$(to_abs_path "$LAUNCH_AGENTS_DIR")"
+LOGS_DIR="$(to_abs_path "$LOGS_DIR")"
+PLIST_PATH="$LAUNCH_AGENTS_DIR/$LABEL.plist"
+LOG_PATH="$LOGS_DIR/lawmate-autodeploy.log"
 GUI_DOMAIN="gui/$(id -u)"
 
 if [ "$UNINSTALL" -eq 1 ]; then
@@ -69,6 +106,9 @@ if [ "$UNINSTALL" -eq 1 ]; then
   printf 'Uninstalled %s (%s).\n' "$LABEL" "$PLIST_PATH"
   exit 0
 fi
+
+REPO_DIR="$(to_abs_path "$REPO_DIR")"
+DEPLOY_SCRIPT="$REPO_DIR/scripts/mac-auto-deploy.sh"
 
 if [ ! -f "$DEPLOY_SCRIPT" ]; then
   printf 'Error: Deploy script not found at %s\n' "$DEPLOY_SCRIPT" >&2
@@ -82,6 +122,10 @@ fi
 
 chmod +x "$DEPLOY_SCRIPT"
 mkdir -p -- "$LAUNCH_AGENTS_DIR" "$LOGS_DIR"
+LAUNCH_AGENTS_DIR="$(cd -- "$LAUNCH_AGENTS_DIR" && pwd -P)"
+LOGS_DIR="$(cd -- "$LOGS_DIR" && pwd -P)"
+PLIST_PATH="$LAUNCH_AGENTS_DIR/$LABEL.plist"
+LOG_PATH="$LOGS_DIR/lawmate-autodeploy.log"
 
 ESCAPED_LABEL="$(xml_escape "$LABEL")"
 ESCAPED_DEPLOY_SCRIPT="$(xml_escape "$DEPLOY_SCRIPT")"
@@ -127,6 +171,10 @@ cat > "$TMP_PLIST" <<EOF
 </dict>
 </plist>
 EOF
+
+if command -v plutil >/dev/null 2>&1; then
+  plutil -lint "$TMP_PLIST" >/dev/null
+fi
 
 mv -f -- "$TMP_PLIST" "$PLIST_PATH"
 trap - EXIT

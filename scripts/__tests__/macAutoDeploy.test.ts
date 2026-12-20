@@ -6,13 +6,15 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -66,10 +68,19 @@ function getDeadPid(): number {
   throw new Error('Could not obtain a confirmed dead PID for stale-lock test');
 }
 
+function ageDirectory(dirPath: string, secondsAgo = 180): void {
+  const target = new Date(Date.now() - secondsAgo * 1000);
+  utimesSync(dirPath, target, target);
+}
+
 function createFakeRepo(root: string, name = 'lawmate'): string {
   const repoDir = join(root, name);
   mkdirSync(join(repoDir, '.git'), { recursive: true });
   return repoDir;
+}
+
+function shimPathEnv(binDir: string): string {
+  return `${binDir}:${process.env.PATH ?? ''}`;
 }
 
 function createShims(
@@ -80,16 +91,20 @@ function createShims(
     fetchExit?: number;
     pullExit?: number;
     composeExit?: number;
+    composeFailFile?: string;
     localSha?: string;
     remoteSha?: string;
     postPullSha?: string;
+    currentBranch?: string;
   } = {},
 ): void {
   mkdirSync(binDir, { recursive: true });
   const localSha = options.localSha ?? '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const remoteSha = options.remoteSha ?? '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const postPullSha = options.postPullSha ?? remoteSha;
+  const currentBranch = options.currentBranch === undefined ? 'main' : options.currentBranch;
   const stateFile = join(binDir, 'git-head-state');
+  const composeFailFile = options.composeFailFile ?? '';
   writeFileSync(stateFile, localSha, 'utf8');
 
   writeExecutable(
@@ -108,6 +123,13 @@ fi
 if [ "$1" = "rev-parse" ] && [[ "\${2:-}" == origin/* ]]; then
   printf '%s\\n' "${remoteSha}"
   exit 0
+fi
+if [ "$1" = "symbolic-ref" ]; then
+  if [ -n "${currentBranch}" ]; then
+    printf '%s\\n' "${currentBranch}"
+    exit 0
+  fi
+  exit 1
 fi
 if [ "$1" = "pull" ]; then
   if [ ${options.pullExit ?? 0} -ne 0 ]; then
@@ -129,6 +151,9 @@ if [ "\${1:-}" = "info" ]; then
   exit ${options.dockerInfoExit ?? 0}
 fi
 if [ "\${1:-}" = "compose" ]; then
+  if [ -n "${composeFailFile}" ] && [ -f "${composeFailFile}" ]; then
+    exit 1
+  fi
   exit ${options.composeExit ?? 0}
 fi
 exit 99
@@ -147,7 +172,16 @@ function createPlistXmlParser(): XMLParser {
 function extractPlistDict(xml: string): Record<string, unknown> {
   expect(XMLValidator.validate(xml)).toBe(true);
   const parsed = createPlistXmlParser().parse(xml) as {
-    plist?: { dict?: { key?: string | string[]; string?: string | string[]; integer?: string | string[]; array?: { string?: string[] }; dict?: { key?: string[]; string?: string[] }; 'true'?: unknown } };
+    plist?: {
+      dict?: {
+        key?: string | string[];
+        string?: string | string[];
+        integer?: string | string[];
+        array?: { string?: string[] };
+        dict?: { key?: string[]; string?: string[] };
+        true?: unknown;
+      };
+    };
   };
   const dict = parsed.plist?.dict;
   expect(dict).toBeDefined();
@@ -174,6 +208,26 @@ describe('macOS auto-deploy scripts syntax & permissions', () => {
     const mode = statSync(scriptPath).mode;
     expect(mode & 0o111).toBe(0o111);
   });
+
+  it('mac-auto-deploy.sh never uses rm -rf and prepends Homebrew PATH when LAWMATE_PATH is unset', () => {
+    const scriptText = readFileSync(AUTO_DEPLOY_SCRIPT, 'utf8');
+    expect(scriptText).not.toMatch(/\brm\s+-[a-zA-Z]*r/);
+
+    const pathBlockEnd = scriptText.indexOf('unset DEFAULT_PATH');
+    expect(pathBlockEnd).toBeGreaterThan(0);
+    const pathBlock = scriptText.slice(0, pathBlockEnd + 'unset DEFAULT_PATH'.length);
+
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' };
+    delete env.LAWMATE_PATH;
+    const result = spawnSync('bash', ['-c', `${pathBlock}\nprintf '%s' "$PATH"`], {
+      encoding: 'utf8',
+      env,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(
+      '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/bin:/bin:/usr/sbin:/sbin',
+    );
+  });
 });
 
 describe('scripts/mac-auto-deploy.sh', () => {
@@ -188,7 +242,7 @@ describe('scripts/mac-auto-deploy.sh', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: join(root, 'missing-repo'),
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -214,7 +268,7 @@ describe('scripts/mac-auto-deploy.sh', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -326,7 +380,7 @@ exit 0
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -339,7 +393,7 @@ exit 0
     expect(existsSync(lockDir)).toBe(false);
   });
 
-  it('exits 0 quietly without pulling or deploying when HEAD equals origin/main', () => {
+  it('exits 0 quietly without pulling or deploying when HEAD equals origin/main and no pending marker exists', () => {
     const root = makeTempDir();
     const repoDir = createFakeRepo(root);
     const binDir = join(root, 'bin');
@@ -352,7 +406,7 @@ exit 0
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -382,7 +436,7 @@ exit 0
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -395,12 +449,13 @@ exit 0
     expect(existsSync(lockDir)).toBe(false);
   });
 
-  it('pulls and rebuilds/recreates docker compose when origin/main advances', () => {
+  it('pulls and rebuilds/recreates docker compose when origin/main advances and clears pending marker', () => {
     const root = makeTempDir();
     const repoDir = createFakeRepo(root);
     const binDir = join(root, 'bin');
     const callLog = join(root, 'calls.log');
     const lockDir = join(root, 'deploy.lock');
+    const pendingFile = join(repoDir, '.git', 'lawmate-deploy-pending');
     createShims(binDir, callLog, {
       localSha: '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       remoteSha: '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
@@ -411,7 +466,7 @@ exit 0
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -426,11 +481,98 @@ exit 0
       'git fetch origin main --quiet',
       'git rev-parse HEAD',
       'git rev-parse origin/main',
+      'git symbolic-ref --short -q HEAD',
       'git pull --ff-only origin main',
       'docker compose up -d --build --force-recreate',
       'git rev-parse HEAD',
     ]);
+    expect(existsSync(pendingFile)).toBe(false);
     expect(existsSync(lockDir)).toBe(false);
+  });
+
+  it('retries failed docker compose up on the next tick even after git pull already advanced HEAD', () => {
+    const root = makeTempDir();
+    const repoDir = createFakeRepo(root);
+    const binDir = join(root, 'bin');
+    const callLog = join(root, 'calls.log');
+    const lockDir = join(root, 'deploy.lock');
+    const composeFailFlag = join(root, 'fail-compose');
+    const pendingFile = join(repoDir, '.git', 'lawmate-deploy-pending');
+    writeFileSync(composeFailFlag, '1', 'utf8');
+    createShims(binDir, callLog, {
+      localSha: '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      remoteSha: '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      postPullSha: '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      composeFailFile: composeFailFlag,
+    });
+
+    const env = {
+      ...process.env,
+      LAWMATE_PATH: shimPathEnv(binDir),
+      LAWMATE_DIR: repoDir,
+      LAWMATE_LOCK_DIR: lockDir,
+    };
+
+    const run1 = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], { encoding: 'utf8', env });
+    expect(run1.status).toBe(1);
+    expect(existsSync(pendingFile)).toBe(true);
+    expect(existsSync(lockDir)).toBe(false);
+
+    // Clear failure flag and re-run: HEAD now equals origin/main, yet compose MUST retry.
+    rmSync(composeFailFlag);
+    writeFileSync(callLog, '', 'utf8');
+    const run2 = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], { encoding: 'utf8', env });
+    expect(run2.status).toBe(0);
+    expect(run2.stdout).toContain('Retrying pending deploy');
+    expect(readLogLines(callLog)).toEqual([
+      'docker info',
+      'git fetch origin main --quiet',
+      'git rev-parse HEAD',
+      'git rev-parse origin/main',
+      'git symbolic-ref --short -q HEAD',
+      'docker compose up -d --build --force-recreate',
+      'git rev-parse HEAD',
+    ]);
+    expect(existsSync(pendingFile)).toBe(false);
+    expect(existsSync(lockDir)).toBe(false);
+
+    // Run 3 should be a quiet no-op.
+    writeFileSync(callLog, '', 'utf8');
+    const run3 = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], { encoding: 'utf8', env });
+    expect(run3.status).toBe(0);
+    expect(run3.stdout).toBe('');
+    expect(run3.stderr).toBe('');
+    expect(readLogLines(callLog)).not.toContain('docker compose up -d --build --force-recreate');
+  });
+
+  it('skips cleanly without pulling when checked-out branch differs or HEAD is detached', () => {
+    for (const currentBranch of ['feat/wip', '']) {
+      const root = makeTempDir();
+      const repoDir = createFakeRepo(root);
+      const binDir = join(root, 'bin');
+      const callLog = join(root, 'calls.log');
+      const lockDir = join(root, 'deploy.lock');
+      const pendingFile = join(repoDir, '.git', 'lawmate-deploy-pending');
+      createShims(binDir, callLog, { currentBranch });
+
+      const result = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          LAWMATE_PATH: shimPathEnv(binDir),
+          LAWMATE_DIR: repoDir,
+          LAWMATE_LOCK_DIR: lockDir,
+        },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(currentBranch || 'detached');
+      expect(result.stdout).toContain("expected 'main'");
+      expect(readLogLines(callLog)).not.toContain('git pull --ff-only origin main');
+      expect(readLogLines(callLog)).not.toContain('docker compose up -d --build --force-recreate');
+      expect(existsSync(pendingFile)).toBe(false);
+      expect(existsSync(lockDir)).toBe(false);
+    }
   });
 
   it('skips cleanly and preserves lockdir when an active live PID owns the lock', () => {
@@ -447,7 +589,7 @@ exit 0
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -459,6 +601,36 @@ exit 0
     expect(readLogLines(callLog)).toEqual([]);
     expect(existsSync(lockDir)).toBe(true);
     expect(readFileSync(join(lockDir, 'pid'), 'utf8').trim()).toBe(`${process.pid}`);
+  });
+
+  it('preserves a fresh lockdir with missing or empty pid file to prevent mkdir->mv TOCTOU race', () => {
+    for (const pidContent of [null, '', '   \n']) {
+      const root = makeTempDir();
+      const repoDir = createFakeRepo(root);
+      const binDir = join(root, 'bin');
+      const callLog = join(root, 'calls.log');
+      const lockDir = join(root, 'deploy.lock');
+      mkdirSync(lockDir, { recursive: true });
+      if (pidContent !== null) {
+        writeFileSync(join(lockDir, 'pid'), pidContent, 'utf8');
+      }
+      createShims(binDir, callLog);
+
+      const result = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          LAWMATE_PATH: shimPathEnv(binDir),
+          LAWMATE_DIR: repoDir,
+          LAWMATE_LOCK_DIR: lockDir,
+        },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('still fresh');
+      expect(readLogLines(callLog)).toEqual([]);
+      expect(existsSync(lockDir)).toBe(true);
+    }
   });
 
   it('removes a stale lockdir with a dead PID and completes the deploy', () => {
@@ -476,7 +648,7 @@ exit 0
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -489,27 +661,56 @@ exit 0
     expect(existsSync(lockDir)).toBe(false);
   });
 
-  it('removes a corrupt lockdir without a pid file and completes the deploy', () => {
+  it('removes an aged lockdir without a pid file (and stale pid.tmp.*) and completes the deploy', () => {
     const root = makeTempDir();
     const repoDir = createFakeRepo(root);
     const binDir = join(root, 'bin');
     const callLog = join(root, 'calls.log');
     const lockDir = join(root, 'deploy.lock');
     mkdirSync(lockDir, { recursive: true });
+    writeFileSync(join(lockDir, 'pid.tmp.12345'), '12345\n', 'utf8');
+    ageDirectory(lockDir, 180);
     createShims(binDir, callLog);
 
     const result = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
     });
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Removing stale lock directory (pid=unknown');
+    expect(result.stdout).toContain('missing/empty PID');
+    expect(readLogLines(callLog)).toContain('docker compose up -d --build --force-recreate');
+    expect(existsSync(lockDir)).toBe(false);
+  });
+
+  it('handles oversized numeric PID values cleanly without bash integer expression errors', () => {
+    const root = makeTempDir();
+    const repoDir = createFakeRepo(root);
+    const binDir = join(root, 'bin');
+    const callLog = join(root, 'calls.log');
+    const lockDir = join(root, 'deploy.lock');
+    mkdirSync(lockDir, { recursive: true });
+    writeFileSync(join(lockDir, 'pid'), '99999999999999999999999999999999999999\n', 'utf8');
+    createShims(binDir, callLog);
+
+    const result = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        LAWMATE_PATH: shimPathEnv(binDir),
+        LAWMATE_DIR: repoDir,
+        LAWMATE_LOCK_DIR: lockDir,
+      },
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('invalid PID');
     expect(readLogLines(callLog)).toContain('docker compose up -d --build --force-recreate');
     expect(existsSync(lockDir)).toBe(false);
   });
@@ -526,7 +727,7 @@ exit 0
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_LOCK_DIR: lockDir,
       },
@@ -538,43 +739,91 @@ exit 0
     expect(existsSync(lockDir)).toBe(false);
   });
 
-  it('fails closed for unsafe lock paths and invalid branch names', () => {
+  it('fails closed for relative, root, symlink, non-empty, and invalid lock paths and bad branch names', () => {
     const root = makeTempDir();
     const repoDir = createFakeRepo(root);
     const binDir = join(root, 'bin');
     const callLog = join(root, 'calls.log');
+    const callerCwd = join(root, 'caller-cwd');
+    mkdirSync(callerCwd, { recursive: true });
+    // Create $REPO_DIR/my.lock/keep.txt to confirm relative LAWMATE_LOCK_DIR cannot wipe it after cd.
+    mkdirSync(join(repoDir, 'my.lock'), { recursive: true });
+    writeFileSync(join(repoDir, 'my.lock', 'keep.txt'), 'repo data', 'utf8');
+
     const regularFile = join(root, 'not-a-dir-lock');
     writeFileSync(regularFile, 'keep me', 'utf8');
+
+    const realTarget = join(root, 'real-target');
+    mkdirSync(realTarget, { recursive: true });
+    writeFileSync(join(realTarget, 'keep.txt'), 'precious', 'utf8');
+    const symlinkLock = join(root, 'sym-lock');
+    symlinkSync(realTarget, symlinkLock);
+
+    const preciousDir = join(root, 'precious');
+    mkdirSync(preciousDir, { recursive: true });
+    writeFileSync(join(preciousDir, 'keep.txt'), 'do not delete', 'utf8');
+    ageDirectory(preciousDir, 180);
+
+    const fakeHome = join(root, 'fake-home');
+    mkdirSync(fakeHome, { recursive: true });
     createShims(binDir, callLog);
 
-    const rootLockResult = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
-        LAWMATE_DIR: repoDir,
-        LAWMATE_LOCK_DIR: '/',
-      },
-    });
-    expect(rootLockResult.status).toBe(2);
+    const unsafeLocks = [
+      '',
+      '/',
+      '//',
+      '///',
+      '/tmp',
+      '/tmp///',
+      '/var',
+      '/var/tmp',
+      '/private',
+      '/private/tmp',
+      '/etc',
+      '/usr',
+      '/Users',
+      '/home',
+      '.',
+      '..',
+      'my.lock',
+      './my.lock',
+      '/tmp/./x',
+      '/tmp/x/..',
+      fakeHome,
+      repoDir,
+      join(repoDir, '.git'),
+      regularFile,
+      symlinkLock,
+      `${symlinkLock}/`,
+      preciousDir,
+    ];
 
-    const fileLockResult = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
-        LAWMATE_DIR: repoDir,
-        LAWMATE_LOCK_DIR: regularFile,
-      },
-    });
-    expect(fileLockResult.status).toBe(2);
+    for (const badLock of unsafeLocks) {
+      const result = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
+        cwd: callerCwd,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          HOME: fakeHome,
+          LAWMATE_PATH: shimPathEnv(binDir),
+          LAWMATE_DIR: repoDir,
+          LAWMATE_LOCK_DIR: badLock,
+        },
+      });
+      expect(result.status, `lock=${JSON.stringify(badLock)} stdout=${result.stdout}`).toBe(2);
+    }
+
+    expect(existsSync(join(callerCwd, 'my.lock'))).toBe(false);
+    expect(readFileSync(join(repoDir, 'my.lock', 'keep.txt'), 'utf8')).toBe('repo data');
     expect(readFileSync(regularFile, 'utf8')).toBe('keep me');
+    expect(readFileSync(join(realTarget, 'keep.txt'), 'utf8')).toBe('precious');
+    expect(readFileSync(join(preciousDir, 'keep.txt'), 'utf8')).toBe('do not delete');
 
     const badBranchResult = spawnSync('bash', [AUTO_DEPLOY_SCRIPT], {
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        LAWMATE_PATH: shimPathEnv(binDir),
         LAWMATE_DIR: repoDir,
         LAWMATE_BRANCH: '--upload-pack=bad',
         LAWMATE_LOCK_DIR: join(root, 'deploy.lock'),
@@ -680,6 +929,58 @@ exit 0
     expect(result.stdout).toContain(ctx.logPath);
     expect(result.stdout).toContain('tail -f');
     expect(result.stdout).toContain('--uninstall');
+  });
+
+  it('canonicalizes relative LAWMATE_DIR, LaunchAgents, and Logs paths to absolute paths in the plist', () => {
+    const ctx = setupInstallerEnv('sub');
+
+    const dotResult = spawnSync('bash', [INSTALL_SCRIPT], {
+      cwd: ctx.repoDir,
+      encoding: 'utf8',
+      env: {
+        ...ctx.env,
+        LAWMATE_DIR: '.',
+        LAWMATE_LAUNCH_AGENTS_DIR: './rel_agents',
+        LAWMATE_LOGS_DIR: './rel_logs',
+      },
+    });
+    expect(dotResult.status, dotResult.stderr).toBe(0);
+
+    const expectedRepo = realpathSync(ctx.repoDir);
+    const expectedAgents = realpathSync(join(ctx.repoDir, 'rel_agents'));
+    const expectedLogs = realpathSync(join(ctx.repoDir, 'rel_logs'));
+    const expectedPlist = join(expectedAgents, 'com.lawmate.autodeploy.plist');
+    const expectedLogFile = join(expectedLogs, 'lawmate-autodeploy.log');
+
+    const dict = extractPlistDict(readFileSync(expectedPlist, 'utf8'));
+    const strings = dict.string as string[];
+    const progArgs = (dict.array as { string: string[] }).string;
+    const envVars = dict.dict as { key: string[]; string: string[] };
+
+    expect(isAbsolute(progArgs[1] ?? '')).toBe(true);
+    expect(progArgs[1]).toBe(join(expectedRepo, 'scripts', 'mac-auto-deploy.sh'));
+    expect(strings[1]).toBe(expectedRepo);
+    expect(strings[2]).toBe(expectedLogFile);
+    expect(strings[3]).toBe(expectedLogFile);
+    expect(envVars.string[1]).toBe(expectedRepo);
+
+    // Also verify nested non-existent relative ./sub path from parent directory.
+    const subResult = spawnSync('bash', [INSTALL_SCRIPT], {
+      cwd: ctx.home,
+      encoding: 'utf8',
+      env: {
+        ...ctx.env,
+        LAWMATE_DIR: './sub',
+        LAWMATE_LAUNCH_AGENTS_DIR: './nested/agents',
+        LAWMATE_LOGS_DIR: './nested/logs',
+      },
+    });
+    expect(subResult.status, subResult.stderr).toBe(0);
+    const nestedPlist = join(ctx.home, 'nested/agents', 'com.lawmate.autodeploy.plist');
+    const nestedDict = extractPlistDict(readFileSync(nestedPlist, 'utf8'));
+    const nestedStrings = nestedDict.string as string[];
+    expect(nestedStrings[1]).toBe(expectedRepo);
+    expect(nestedStrings[2]).toBe(join(realpathSync(join(ctx.home, 'nested/logs')), 'lawmate-autodeploy.log'));
   });
 
   it('XML-escapes special characters in paths cleanly and round-trips through XMLParser', () => {
