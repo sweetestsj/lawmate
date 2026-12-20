@@ -36,6 +36,19 @@ This repository follows strict engineering, testing, review, and merge disciplin
   Then closes/labels linked issues `status:done` and syncs local `main`.
 - **Opt-in Human-in-the-loop:** If the user says `"hold for review"` or `"don't auto-merge"`, skip `merger` and present the approved, green-CI PR for manual merge.
 
-## 5. Communication
+## 5. Auto-Deploy + Live-Verification Discipline
+- **Deployment target:**
+  - **Server host:** Mac mini (macOS + Colima + Docker Compose + Tailscale Funnel)
+  - **Target branch:** `main` (auto-deployed via `scripts/mac-auto-deploy.sh` & `com.lawmate.autodeploy` `launchd` agent polling every `60s`)
+  - **Live URL:** `<TAILSCALE_FUNNEL_URL>/lawmate/` *(placeholder — update once the Mac mini Tailscale Funnel URL is confirmed)*
+- **Local verification first:** Run the full local verification suite (`npm run typecheck`, `npm test`, `npm run build`, and `docker compose config -q` / `bash -n` / `npm run test:e2e` as applicable) before pushing changes.
+- **PR & auto-merge:** Open a non-draft PR with `Closes #<n>`, watch required CI checks (`gh pr checks <N> --watch`), let the `merger` subagent auto squash-merge once all 5 gates in §4 pass, and sync local `main`.
+- **Mandatory live-site verification after every merge:**
+  - Poll the live URL every `60s` for up to `30 minutes` until the auto-deployed change is live.
+  - Verify `HTTP 200` on the core homepage / health endpoint (containing `id="root"`) **plus** at least one change-specific assertion matching the merged PR.
+  - If a regression or deploy failure is detected, auto-diagnose, fix via a follow-up PR, and re-verify.
+  - Report completion only after live verification passes (or clearly note when the live Funnel URL is not yet configured).
+
+## 6. Communication
 - Keep updates concise and concrete (issue/PR links, commit SHAs, test counts, real findings).
 - End every message to the user with a concise `Action needed from you:` line with links where applicable.

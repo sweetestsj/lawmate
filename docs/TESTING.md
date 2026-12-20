@@ -11,6 +11,7 @@ npm run test:watch  # Watch mode for local development
 npm run sync:feeds  # Generate static feeds in public/feeds/ (falls back to seed when LAW_GO_KR_OC is unset)
 npm run build       # Vite + Tailwind v4 + PWA Service Worker production build
 npm run test:e2e    # Tier 3 real-Chromium Playwright E2E suite against built vite preview
+bash -n scripts/mac-auto-deploy.sh scripts/install-mac-autodeploy.sh  # Validate launchd shell script syntax
 ```
 
 ## Docker Compose Verification
@@ -68,8 +69,8 @@ Executed in Vitest's `node` environment with zero DOM, network, or storage mocks
 - **`seed.test.ts`:**
   - Validates all 12 entries in `SEED_PRECEDENTS` and `SEED_FEED_PAYLOAD` against `parsePrecedent` / `parseFeedPayload`, unique IDs/case numbers, `law.go.kr` links, and full coverage across categories and tabs
 
-### Tier 2 — Integration & Wiring Tests (`src/storage/__tests__/`, `src/services/__tests__/`, `src/__tests__/App.test.tsx`)
-Executed in Vitest with `@vitest-environment jsdom`, `fake-indexeddb`, and React Testing Library:
+### Tier 2 — Integration & Wiring Tests (`src/storage/__tests__/`, `src/services/__tests__/`, `src/__tests__/App.test.tsx`, `scripts/__tests__/`)
+Executed in Vitest (`node` for script tests; `@vitest-environment jsdom`, `fake-indexeddb`, and React Testing Library for browser/UI tests):
 - **`storage/__tests__/db.test.ts`:**
   - Reload round-trip persistence across separate `createLawmateStore` instances for `bookmarks`, `readIds`, `settings`, and `cachedFeed`
   - Fail-closed rejection of invalid bookmarks and malformed `FeedPayload` writes
@@ -92,6 +93,10 @@ Executed in Vitest with `@vitest-environment jsdom`, `fake-indexeddb`, and React
   - Graceful degradation when `speechSynthesis` is unsupported, `ko-KR` voice selection, rate switching (`0.9×`/`1.0×`/`1.1×`), and `gen++` stale `onend`/`onerror` callback immunity when stopping or switching precedents
 - **`__tests__/App.test.tsx`:**
   - Full React Testing Library integration tests (including React `StrictMode`) covering instant `0 ms` `전원합의체` render, live `feedLoader` upgrade (`최신 반영`), 3-step font-size & Light/Dark toggles, category strip switching, 3-layer drawer expansion + unsafe URL omission, `이전`/`다음` & keyboard `ArrowLeft`/`ArrowRight` navigation, 1-tap share toast, Korean TTS playback, async `speechRate` sync & cancellation on switch, historical IndexedDB `readIds` preservation across mount `markRead`, `내 판례함` bookmark/folder/note IndexedDB persistence, vanished custom folder fallback to `전체`, offline search, and JSON backup import/export
+- **`scripts/__tests__/macAutoDeploy.test.ts`:**
+  - `bash -n` syntax and executable-bit checks for `scripts/mac-auto-deploy.sh` and `scripts/install-mac-autodeploy.sh`
+  - Isolated fake `git`/`docker` shim tests verifying graceful exit `0` for missing/non-git repo, missing `git`/`docker` binaries, empty `LAWMATE_PATH`, failing `docker info`, transient `git fetch` failure, quiet no-op on `HEAD == origin/main`, `git pull --ff-only` + `docker compose up -d --build --force-recreate` on updates with ISO-8601 timestamps & short SHAs, active live-PID lock preservation, stale/corrupt lock cleanup, `EXIT` trap lock release on pull failure, and fail-closed validation for unsafe `LAWMATE_LOCK_DIR` / `LAWMATE_BRANCH`
+  - Isolated fake `launchctl` shim tests verifying valid XML `.plist` generation (`XMLValidator` + `XMLParser` round-trip including `&`/`<`/`>`/`'`/`"` escaping), `chmod +x` enforcement, `bootout` + `bootstrap` ordering, idempotent reinstall, repeatable `--uninstall`, `-h`/`--help`, unknown flag rejection, and missing deploy script fail-closed handling
 
 ### Tier 3 — Real-Runtime E2E Verification (`e2e/lawmate.spec.ts`)
 Real Chromium Playwright tests executed sequentially (`workers: 1`) against the built production bundle served by `vite preview` (`http://127.0.0.1:4173`), asserting zero `pageerror` throughout:

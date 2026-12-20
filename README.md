@@ -80,6 +80,17 @@ Expose the local Docker Compose `web` container (`127.0.0.1:8080/lawmate/`) over
    tailscale funnel --https=443 --set-path=/lawmate off
    ```
 
+#### macOS Auto-Deploy (`launchd` on Mac mini)
+Keep the Mac mini Docker Compose `web` container automatically updated whenever `main` advances (polling every `60s` with lock protection and graceful Colima/offline skips):
+
+```bash
+./scripts/install-mac-autodeploy.sh          # Install & load com.lawmate.autodeploy LaunchAgent
+tail -f ~/Library/Logs/lawmate-autodeploy.log  # Inspect deploy timestamps & SHAs
+./scripts/install-mac-autodeploy.sh --uninstall  # Unload & remove LaunchAgent
+```
+
+Both scripts default to `LAWMATE_DIR=$HOME/projects/lawmate` and `LAWMATE_BRANCH=main` (quiet no-op when `HEAD == origin/main`). On changes, `scripts/mac-auto-deploy.sh` runs `git pull --ff-only origin main` followed by `docker compose up -d --build --force-recreate` (bound to `127.0.0.1:8080` by default for Colima reliability).
+
 ### GitHub Pages (Included Workflow)
 `.github/workflows/deploy.yml` builds the static bundle with `VITE_BASE_PATH=/lawmate/` and publishes `./dist` via GitHub Actions Pages (`actions/deploy-pages@v4`) on every push to `main` or manual `workflow_dispatch`.
 1. In GitHub **Settings → Pages**, set **Source** to **GitHub Actions**.
